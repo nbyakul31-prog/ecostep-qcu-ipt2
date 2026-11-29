@@ -8,6 +8,28 @@ SIGN_DIM_WATTS = 0.0175  # 5V @ 3.5 mA Dim Mode (10 kOhm)
 PHONE_BATTERY_WH = 15.4  # 4,000 mAh @ 3.85 V smartphone battery
 PHONE_TALK_WATTS = 1.2   # Cellular call power draw
 
+SUPERCAP_CAPACITANCE_F = 1.0  # Physical KAMCAP 5.5V 1.0F supercapacitor
+SUPERCAP_MAX_VOLTS = 5.5
+
+
+def compute_supercap_energy(volts, capacitance_f=SUPERCAP_CAPACITANCE_F, max_volts=SUPERCAP_MAX_VOLTS):
+    """Exact physical stored energy in the supercapacitor: E = 0.5 * C * V^2."""
+    v = max(0.0, float(volts))
+    cap_f = max(1e-6, float(capacitance_f))
+    v_max = max(0.1, float(max_volts))
+    joules = 0.5 * cap_f * (v * v)
+    mwh = joules / 3.6
+    charge_pct = min(100.0, (v / v_max) * 100.0)
+    return {
+        "volts": round(v, 3),
+        "capacitance_f": cap_f,
+        "max_volts": v_max,
+        "joules": round(joules, 4),
+        "millijoules": round(joules * 1000.0, 2),
+        "mwh": round(mwh, 4),
+        "charge_pct": round(charge_pct, 1),
+    }
+
 
 def estimate_step_joules(adc_voltage):
     """Estimates harvested Joules from peak rectified voltage per footstep."""

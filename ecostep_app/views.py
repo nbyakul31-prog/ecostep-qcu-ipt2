@@ -1267,7 +1267,7 @@ class TimeAnalyticsView(ctk.CTkFrame):
         load_card = ctk.CTkFrame(mid, fg_color=PALETTE["card"], border_width=1, border_color=PALETTE["border"], corner_radius=14)
         load_card.grid(row=0, column=1, sticky="nsew")
 
-        ctk.CTkLabel(load_card, text="Battery Bank & Connected Loads", font=ctk.CTkFont(size=14, weight="bold"), text_color=PALETTE["text"]).pack(anchor="w", padx=16, pady=(12, 4))
+        ctk.CTkLabel(load_card, text="Projected Bank & Connected Loads (Scale Sim)", font=ctk.CTkFont(size=14, weight="bold"), text_color=PALETTE["text"]).pack(anchor="w", padx=16, pady=(12, 4))
 
         # Top Battery Ring + Cadence/Cap side-by-side
         ring_row = ctk.CTkFrame(load_card, fg_color="transparent")

@@ -279,6 +279,7 @@ class EcoStepApp(ctk.CTk):
         self.wave_v = deque(maxlen=40)
         self.step_counter = 0
         self.demo_volts = 0.0
+        self.current_cap_volts = 0.0
         self.live_chart_mode = "LIVE"
 
         self._banner_photo = None
@@ -579,7 +580,7 @@ class EcoStepApp(ctk.CTk):
         self.kpi_volts = NeonKpiCard(kpis, "SUPERCAP VOLTAGE", "D34 2X", "0.00 V", "Raw sample: 0 / 1023", PALETTE["amber"], "cap", mode="Dark")
         self.kpi_volts.grid(row=0, column=1, sticky="ew", padx=6)
 
-        self.kpi_joules = NeonKpiCard(kpis, "BATTERY & SoC", "BANK", "0.00 J", "SoC: 0.00% (0.0000 Wh)", PALETTE["teal"], "battery", mode="Dark")
+        self.kpi_joules = NeonKpiCard(kpis, "SUPERCAP ENERGY", "½CV²", "0.000 J", "1.0F Cap • 0.0% of 5.5V (0.000 mWh)", PALETTE["teal"], "cap", mode="Dark")
         self.kpi_joules.grid(row=0, column=2, sticky="ew", padx=6)
 
         self.kpi_db = NeonKpiCard(kpis, "PG18 LEDGER", "3NF", "0 logs", "PostgreSQL ecostep_qcu_db", PALETTE["purple"], "ledger", mode="Dark")
@@ -740,6 +741,13 @@ class EcoStepApp(ctk.CTk):
         if not self.worker.send_command(cmd):
             self.diag_drawer.log_event("err", "WARN", f"Cannot send '{cmd}': ESP32 is offline. Connect USB-C first.")
 
+    def _update_supercap_energy_card(self, volts):
+        self.current_cap_volts = max(0.0, float(volts))
+        sc = analytics.compute_supercap_energy(self.current_cap_volts)
+        val_str = f"{sc['millijoules']:.1f} mJ" if 0 < sc["joules"] < 0.05 else f"{sc['joules']:.3f} J"
+        sub_txt = f"1.0F Cap • {sc['charge_pct']:.1f}% of 5.5V ({sc['mwh']:.3f} mWh)"
+        self.kpi_joules.set_values(val_text=val_str, sub_text=sub_txt)
+
     def _on_quick_step(self):
         # Send live step trigger to ESP32 if connected; otherwise run bench step & log to DB
         if self.worker.send_command("S"):
@@ -750,6 +758,7 @@ class EcoStepApp(ctk.CTk):
         sub_txt = f"⚠ Near 6.6V D34 limit! ({adc_raw}/1023)" if self.demo_volts >= 5.5 else f"Demo preview: {adc_raw} / 1023"
         self.kpi_steps.set_values(val_text=str(self.step_counter))
         self.kpi_volts.set_values(val_text=f"{self.demo_volts:.2f} V", sub_text=sub_txt)
+        self._update_supercap_energy_card(self.demo_volts)
         self.meter.update_reading(self.demo_volts, adc_raw=adc_raw, pulse=True)
         self.wave_x.append(self.step_counter)
         self.wave_v.append(self.demo_volts)
@@ -845,6 +854,7 @@ class EcoStepApp(ctk.CTk):
         self.wave_v.clear()
         self.kpi_steps.set_values(val_text="0")
         self.kpi_volts.set_values(val_text="0.00 V", sub_text="Raw sample: 0 / 1023")
+        self._update_supercap_energy_card(0.0)
         self.meter.update_reading(0.0, adc_raw=0, pulse=False)
         self._redraw_waveform()
 
@@ -890,6 +900,7 @@ class EcoStepApp(ctk.CTk):
                 volts = evt["adc_voltage"]
                 sub_txt = f"⚠ Near 6.6V D34 limit! ({raw}/1023)" if volts >= 5.5 else f"Raw sample: {raw} / 1023"
                 self.kpi_volts.set_values(val_text=f"{volts:.2f} V", sub_text=sub_txt)
+                self._update_supercap_energy_card(volts)
                 self.meter.update_reading(volts, adc_raw=raw, pulse=False)
                 self.diag_drawer.log_event("rx_cap", "RX", evt.get("raw_line", f"CAP,{raw},{volts:.2f}"), count_rx=True)
             elif kind == "data":
@@ -899,6 +910,7 @@ class EcoStepApp(ctk.CTk):
                 sub_txt = f"⚠ Near 6.6V D34 limit! ({raw}/1023)" if volts >= 5.5 else f"Raw sample: {raw} / 1023"
                 self.kpi_steps.set_values(val_text=str(self.step_counter))
                 self.kpi_volts.set_values(val_text=f"{volts:.2f} V", sub_text=sub_txt)
+                self._update_supercap_energy_card(volts)
                 self.meter.update_reading(volts, adc_raw=raw, pulse=True)
                 self.wave_x.append(self.step_counter)
                 self.wave_v.append(volts)
@@ -983,19 +995,8 @@ class EcoStepApp(ctk.CTk):
             configure_tree_zebra(self.live_tree, mode)
             summary = self.db.get_dashboard_summary()
             cadence = self.db.get_cadence_spm(minutes=5)
-            time_tab = self.tabs["time"]
-            eq = analytics.compute_battery_and_equivalences(
-                summary["total_joules"],
-                battery_cap_wh=time_tab.battery_cap_wh,
-                usb_loads=time_tab.usb_loads,
-                led_12v_on=time_tab.led_12v_on,
-                sign_mode=time_tab.sign_mode,
-            )
             self.kpi_steps.set_values(sub_text=f"Cadence: {cadence:.1f} steps/min")
-            self.kpi_joules.set_values(
-                val_text=f"{summary['total_joules']:.2f} J",
-                sub_text=f"SoC: {eq['soc_pct']:.2f}% ({eq['wh_stored']:.4f} Wh)",
-            )
+            self._update_supercap_energy_card(self.current_cap_volts)
             self.kpi_db.set_values(
                 val_text=f"{summary['telemetry_count']} logs",
                 sub_text=f"{summary['active_runs']} runs • {summary['sign_tests_count']} sign tests",
