@@ -16,6 +16,7 @@ from .theme import (
     lerp_rgb,
     make_icon,
     pick,
+    render_horizon_card,
     render_neon_card,
     render_supersampled_arc_gauge,
 )
@@ -24,10 +25,10 @@ from .theme import (
 class NeonKpiCard(tk.Canvas):
     """Pillow-rendered frosted-glass KPI card with neon rim glow & vector watermark."""
 
-    def __init__(self, master, title, tag, val, sub, accent_hex, icon_kind="foot", mode="Dark", **kwargs):
+    def __init__(self, master, title, tag, val, sub, accent_hex, icon_kind="foot", mode="Dark", height=112, **kwargs):
         super().__init__(
             master,
-            height=112,
+            height=height,
             highlightthickness=0,
             bd=0,
             bg=pick(PALETTE["bg"], mode),
@@ -88,6 +89,8 @@ class NeonKpiCard(tk.Canvas):
             val_col = "#FBBF24"
         elif self.icon_kind == "battery" and self.mode == "Dark":
             val_col = "#E0F2FE"
+        elif self.tag_txt == "SIM" and self.mode == "Dark":
+            val_col = self.accent_hex
 
         self.create_text(35, 19, anchor="w", text=self.title_txt, font=("Segoe UI", 9, "bold"), fill=title_col)
 
@@ -357,9 +360,85 @@ def styled_option(parent, variable, values, command=None):
     )
 
 
-def _ctk_icon(kind, size=15, color="#22C55E"):
-    pil_img = make_icon(kind, size=size, color=color)
-    return ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(size, size))
+def _ctk_icon(kind, size=15, color="#22C55E", light_color=None):
+    dark_img = make_icon(kind, size=size, color=color)
+    light_img = make_icon(kind, size=size, color=light_color or color)
+    return ctk.CTkImage(light_image=light_img, dark_image=dark_img, size=(size, size))
+
+
+class NeonHorizonCard(tk.Canvas):
+    """Clickable Pillow-rendered neon-glass time-horizon card with sparkline silhouette."""
+
+    def __init__(self, master, win_key, title, accent_hex, icon_kind="time", active=False, on_click=None, mode="Dark", **kwargs):
+        super().__init__(
+            master,
+            height=96,
+            highlightthickness=0,
+            bd=0,
+            cursor="hand2" if on_click else "",
+            bg=pick(PALETTE["bg"], mode),
+            **kwargs,
+        )
+        self.win_key = win_key
+        self.title_txt = title
+        self.accent_hex = accent_hex
+        self.icon_kind = icon_kind
+        self.active = active
+        self.mode = mode
+        self.val_txt = "0 steps"
+        self.sub_txt = "0.00 J • 0.00 mWh"
+        self._bg_photo = None
+        self._icon_photo = None
+        self._last_state = (0, 0, None, None)
+        self.bind("<Configure>", self._on_resize)
+        if on_click:
+            self.bind("<Button-1>", lambda _e: on_click(self.win_key))
+
+    def _on_resize(self, event):
+        if event.width > 40 and event.height > 40:
+            state = (event.width, event.height, self.mode, self.active)
+            if state != self._last_state:
+                self._redraw(event.width, event.height)
+
+    def set_mode(self, mode):
+        self.mode = mode
+        self.configure(bg=pick(PALETTE["bg"], mode))
+        self._redraw(self.winfo_width() or 190, self.winfo_height() or 96)
+
+    def set_active(self, active):
+        if bool(active) == self.active:
+            return
+        self.active = bool(active)
+        self._redraw(self.winfo_width() or 190, self.winfo_height() or 96)
+
+    def set_values(self, val_text=None, sub_text=None):
+        if val_text is not None:
+            self.val_txt = val_text
+        if sub_text is not None:
+            self.sub_txt = sub_text
+        if self.find_withtag("val_lbl"):
+            self.itemconfigure("val_lbl", text=self.val_txt)
+        if self.find_withtag("sub_lbl"):
+            self.itemconfigure("sub_lbl", text=self.sub_txt)
+
+    def _redraw(self, w, h):
+        self._last_state = (w, h, self.mode, self.active)
+        self.delete("all")
+        img = render_horizon_card(w, h, self.accent_hex, self.mode, active=self.active, radius=12)
+        self._bg_photo = ImageTk.PhotoImage(img)
+        self.create_image(0, 0, anchor="nw", image=self._bg_photo)
+
+        ic_img = make_icon(self.icon_kind, size=14, color=self.accent_hex)
+        self._icon_photo = ImageTk.PhotoImage(ic_img)
+        self.create_image(13, 18, anchor="w", image=self._icon_photo)
+
+        title_col = "#CBE7D2" if self.mode == "Dark" else pick(PALETTE["muted"], self.mode)
+        sub_col = "#8BB297" if self.mode == "Dark" else pick(PALETTE["muted"], self.mode)
+        val_col = self.accent_hex if not (self.active and self.mode == "Dark") else "#FBBF24"
+
+        self.create_text(33, 18, anchor="w", text=self.title_txt, font=("Segoe UI", 9, "bold"), fill=title_col)
+        self.create_text(13, int(h * 0.52), anchor="w", text=self.val_txt, font=("Consolas", 18, "bold"), fill=val_col, tags="val_lbl")
+        self.create_text(13, h - 15, anchor="w", text=self.sub_txt, font=("Segoe UI", 9), fill=sub_col, tags="sub_lbl")
 
 
 class SerialDiagnosticsDrawer(ctk.CTkFrame):
@@ -624,7 +703,7 @@ class MeasurementRunsView(ctk.CTkFrame):
         ctk.CTkButton(btns, text="Set Active for Live Telemetry", fg_color=PALETTE["cyan"], hover_color=PALETTE["cyan_hover"], text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=self._set_active).pack(side="left", padx=(0, 8))
         ctk.CTkButton(btns, text="× Soft Delete", fg_color=PALETTE["danger"], hover_color="#DC2626", text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=lambda: self._toggle_delete(True)).pack(side="left", padx=(0, 8))
         ctk.CTkButton(btns, text="Restore", fg_color="#475569", hover_color="#64748B", text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=lambda: self._toggle_delete(False)).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text=" Export CSV", image=_ctk_icon("download", 14, "#EBF7EE"), compound="left", fg_color=PALETTE["card_soft"], hover_color=PALETTE["sidebar_hover"], border_width=1, border_color=PALETTE["border"], text_color=PALETTE["text"], corner_radius=9, command=self._export_csv).pack(side="right")
+        ctk.CTkButton(btns, text=" Export CSV", image=_ctk_icon("download", 14, "#EBF7EE", light_color="#17261B"), compound="left", fg_color=PALETTE["card_soft"], hover_color=PALETTE["sidebar_hover"], border_width=1, border_color=PALETTE["border"], text_color=PALETTE["text"], corner_radius=9, command=self._export_csv).pack(side="right")
 
         fbar = ctk.CTkFrame(self, fg_color=PALETTE["card"], border_width=1, border_color=PALETTE["border"], corner_radius=12)
         fbar.grid(row=1, column=0, sticky="ew", pady=(0, 10))
@@ -1053,9 +1132,9 @@ class ComponentsView(ctk.CTkFrame):
 
         btns = ctk.CTkFrame(form, fg_color="transparent")
         btns.grid(row=3, column=0, columnspan=3, sticky="ew", padx=12, pady=(4, 12))
-        ctk.CTkButton(btns, text="+ Add Component", fg_color=PALETTE["amber"], hover_color="#D97706", text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=self._add_comp).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text="Update Selected", fg_color=PALETTE["blue"], hover_color=PALETTE["blue_hover"], text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=self._update_comp).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btns, text="× Delete Selected", fg_color=PALETTE["danger"], hover_color="#DC2626", text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=self._del_comp).pack(side="left")
+        ctk.CTkButton(btns, text="+ Add Component", fg_color=PALETTE["green_bright"], hover_color=PALETTE["green"], text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=self._add_comp).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btns, text=" Update Selected", image=_ctk_icon("pencil", 13, "#FFFFFF"), compound="left", fg_color=PALETTE["blue"], hover_color=PALETTE["blue_hover"], text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=self._update_comp).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btns, text=" Delete Selected", image=_ctk_icon("trash", 13, "#FFFFFF"), compound="left", fg_color=PALETTE["danger"], hover_color="#DC2626", text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), corner_radius=9, command=self._del_comp).pack(side="left")
 
         fbar = ctk.CTkFrame(self, fg_color=PALETTE["card"], border_width=1, border_color=PALETTE["border"], corner_radius=12)
         fbar.grid(row=1, column=0, sticky="ew", pady=(0, 10))
@@ -1068,6 +1147,13 @@ class ComponentsView(ctk.CTkFrame):
         self.filter_insp = ctk.StringVar(value="ALL")
         styled_option(fbar, self.filter_cat, ["ALL", "Structure", "Drive", "Electronics", "Storage"], command=lambda _v: self.refresh()).pack(side="left", padx=6, pady=8)
         styled_option(fbar, self.filter_insp, ["ALL", "Passed", "Pending", "Replace"], command=lambda _v: self.refresh()).pack(side="left", padx=6, pady=8)
+        ctk.CTkButton(
+            fbar, text=" Clear Filters", image=_ctk_icon("refresh", 13, "#EBF7EE", light_color="#17261B"), compound="left",
+            width=112, height=28, corner_radius=8,
+            fg_color=PALETTE["card_soft"], hover_color=PALETTE["sidebar_hover"],
+            border_width=1, border_color=PALETTE["border"], text_color=PALETTE["text"],
+            font=ctk.CTkFont(size=11, weight="bold"), command=self._clear_filters
+        ).pack(side="right", padx=12, pady=8)
 
         tbl_card = ctk.CTkFrame(self, fg_color=PALETTE["card"], border_width=1, border_color=PALETTE["border"], corner_radius=14)
         tbl_card.grid(row=2, column=0, sticky="nsew")
@@ -1090,6 +1176,15 @@ class ComponentsView(ctk.CTkFrame):
         sb.grid(row=1, column=1, sticky="ns", padx=(2, 8), pady=(2, 10))
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
+
+    def set_mode(self, mode):
+        configure_tree_zebra(self.tree, mode)
+
+    def _clear_filters(self):
+        self.search_entry.delete(0, "end")
+        self.filter_cat.set("ALL")
+        self.filter_insp.set("ALL")
+        self.refresh()
 
     def _add_comp(self):
         if not self.app.db.connected:
@@ -1185,41 +1280,26 @@ class TimeAnalyticsView(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
-        # Row 0: 5 Clickable Horizon Counter Cards
+        # Row 0: 5 Clickable Neon Horizon Counter Cards with sparklines
         cards_row = ctk.CTkFrame(self, fg_color="transparent")
         cards_row.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         cards_row.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
 
         self.period_cards = {}
-        self.period_labels = {}
         specs = [
-            ("1h", "LAST 1 HOUR", PALETTE["green_bright"]),
-            ("10h", "10H QCU SHIFT", PALETTE["green"]),
-            ("24h", "1 DAY (24H)", PALETTE["amber"]),
-            ("48h", "2 DAYS (48H)", PALETTE["teal"]),
-            ("7d", "1 WEEK (7D)", PALETTE["green_bright"]),
+            ("1h", "LAST 1 HOUR", PALETTE["green_bright"], "hourglass"),
+            ("10h", "10H QCU SHIFT", PALETTE["green_bright"], "calendar"),
+            ("24h", "1 DAY (24H)", PALETTE["amber"], "calendar"),
+            ("48h", "2 DAYS (48H)", PALETTE["teal"], "calendar"),
+            ("7d", "1 WEEK (7D)", PALETTE["purple"], "calendar"),
         ]
-        for idx, (key, title, accent) in enumerate(specs):
-            c = ctk.CTkFrame(
-                cards_row,
-                fg_color=PALETTE["card"],
-                border_width=2 if key == self.current_window else 1,
-                border_color=PALETTE["amber"] if key == self.current_window else PALETTE["border"],
-                corner_radius=12,
+        for idx, (key, title, accent, icon_k) in enumerate(specs):
+            card = NeonHorizonCard(
+                cards_row, key, title, accent, icon_kind=icon_k,
+                active=(key == self.current_window), on_click=self.set_window, mode="Dark",
             )
-            c.grid(row=0, column=idx, sticky="nsew", padx=(0 if idx == 0 else 4, 0 if idx == 4 else 4))
-            strip = ctk.CTkFrame(c, height=3, fg_color=accent, corner_radius=3)
-            strip.pack(fill="x", padx=10, pady=(8, 4))
-            lbl_t = ctk.CTkLabel(c, text=title, font=ctk.CTkFont(size=10, weight="bold"), text_color=PALETTE["muted"])
-            lbl_t.pack(anchor="w", padx=12)
-            val_lbl = ctk.CTkLabel(c, text="0 steps", font=ctk.CTkFont(family="Consolas", size=17, weight="bold"), text_color=accent)
-            val_lbl.pack(anchor="w", padx=12)
-            sub_lbl = ctk.CTkLabel(c, text="0.00 J • 0.00 mWh", font=ctk.CTkFont(size=10), text_color=PALETTE["muted"])
-            sub_lbl.pack(anchor="w", padx=12, pady=(0, 8))
-            for w in (c, strip, lbl_t, val_lbl, sub_lbl):
-                w.bind("<Button-1>", lambda _e, win=key: self.set_window(win))
-            self.period_cards[key] = c
-            self.period_labels[key] = (val_lbl, sub_lbl)
+            card.grid(row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else 5, 0 if idx == 4 else 5))
+            self.period_cards[key] = card
 
         # Row 1: Chart + Battery Ring & Loads
         mid = ctk.CTkFrame(self, fg_color="transparent")
@@ -1235,14 +1315,18 @@ class TimeAnalyticsView(ctk.CTkFrame):
 
         head = ctk.CTkFrame(chart_card, fg_color="transparent")
         head.grid(row=0, column=0, sticky="ew", padx=14, pady=(10, 4))
-        ctk.CTkLabel(head, text="Time-Based Power & Footstep Horizon", font=ctk.CTkFont(size=14, weight="bold"), text_color=PALETTE["text"]).pack(side="left")
+        ctk.CTkLabel(
+            head, text="  Time-Based Power & Footstep Horizon",
+            image=_ctk_icon("trend", 15, "#22C55E"), compound="left",
+            font=ctk.CTkFont(size=14, weight="bold"), text_color=PALETTE["text"]
+        ).pack(side="left")
 
         btn_bar = ctk.CTkFrame(head, fg_color="transparent")
         btn_bar.pack(side="right")
         self.win_btns = {}
         for w in ("1h", "10h", "24h", "48h", "7d"):
             b = ctk.CTkButton(
-                btn_bar, text=w.upper(), width=44, height=26,
+                btn_bar, text=w.upper(), width=44, height=26, corner_radius=8,
                 fg_color=PALETTE["green"] if w == self.current_window else "transparent",
                 border_width=1, border_color=PALETTE["border"],
                 text_color="#FFFFFF" if w == self.current_window else PALETTE["text"],
@@ -1254,6 +1338,11 @@ class TimeAnalyticsView(ctk.CTkFrame):
         self.fig = Figure(figsize=(5.6, 3.0), dpi=96)
         self.ax = self.fig.add_subplot(111)
         self.ax2 = self.ax.twinx()
+        apply_matplotlib_theme(self.fig, self.ax, "Dark", ax2=self.ax2)
+        self.ax2.grid(False)
+        self.ax2.yaxis.set_label_position("right")
+        self.ax2.yaxis.tick_right()
+        self.fig.tight_layout()
         self.canvas = FigureCanvasTkAgg(self.fig, master=chart_card)
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky="nsew", padx=10, pady=(2, 6))
 
@@ -1261,13 +1350,17 @@ class TimeAnalyticsView(ctk.CTkFrame):
         seed_row.grid(row=2, column=0, sticky="ew", padx=14, pady=(0, 10))
         self.window_sum_lbl = ctk.CTkLabel(seed_row, text="Window total: 0 steps • 0.00 J", font=ctk.CTkFont(size=11), text_color=PALETTE["muted"])
         self.window_sum_lbl.pack(side="left")
-        ctk.CTkButton(seed_row, text="Clear Demo", width=85, height=26, fg_color="gray45", command=self._clear_demo).pack(side="right", padx=(6, 0))
-        ctk.CTkButton(seed_row, text="Seed 7-Day Demo", width=115, height=26, fg_color=PALETTE["amber"], text_color="#FFFFFF", command=self._seed_demo).pack(side="right")
+        ctk.CTkButton(seed_row, text=" Clear Demo", image=_ctk_icon("trash", 12, "#EBF7EE", light_color="#17261B"), compound="left", width=98, height=27, corner_radius=8, fg_color=PALETTE["card_soft"], hover_color=PALETTE["sidebar_hover"], border_width=1, border_color=PALETTE["border"], text_color=PALETTE["text"], command=self._clear_demo).pack(side="right", padx=(6, 0))
+        ctk.CTkButton(seed_row, text="▶ Seed 7-Day Demo", width=132, height=27, corner_radius=8, fg_color=PALETTE["green"], hover_color=PALETTE["green_bright"], text_color="#FFFFFF", font=ctk.CTkFont(weight="bold"), command=self._seed_demo).pack(side="right")
 
         load_card = ctk.CTkFrame(mid, fg_color=PALETTE["card"], border_width=1, border_color=PALETTE["border"], corner_radius=14)
         load_card.grid(row=0, column=1, sticky="nsew")
 
-        ctk.CTkLabel(load_card, text="Projected Bank & Connected Loads (Scale Sim)", font=ctk.CTkFont(size=14, weight="bold"), text_color=PALETTE["text"]).pack(anchor="w", padx=16, pady=(12, 4))
+        ctk.CTkLabel(
+            load_card, text="  Projected Bank & Connected Loads (Scale Sim)",
+            image=_ctk_icon("bolt", 15, "#22C55E"), compound="left",
+            font=ctk.CTkFont(size=14, weight="bold"), text_color=PALETTE["text"]
+        ).pack(anchor="w", padx=16, pady=(12, 4))
 
         # Top Battery Ring + Cadence/Cap side-by-side
         ring_row = ctk.CTkFrame(load_card, fg_color="transparent")
@@ -1311,28 +1404,41 @@ class TimeAnalyticsView(ctk.CTkFrame):
         self.load_draw_lbl = ctk.CTkLabel(load_card, text="Total Output Draw: 17.5 mW (3.5 mA)", font=ctk.CTkFont(family="Consolas", size=12, weight="bold"), text_color=PALETTE["text"])
         self.load_draw_lbl.pack(anchor="w", padx=16, pady=(4, 10))
 
-        # Row 2: Device Equivalence Calculator
+        # Row 2: Device Equivalence Calculator (Neon-glass cards + Calculate button)
         eq_card = ctk.CTkFrame(self, fg_color=PALETTE["card"], border_width=1, border_color=PALETTE["border"], corner_radius=14)
         eq_card.grid(row=2, column=0, sticky="ew")
         eq_card.grid_columnconfigure((0, 1, 2, 3), weight=1)
 
-        ctk.CTkLabel(eq_card, text="Device Equivalence Calculator", font=ctk.CTkFont(size=14, weight="bold"), text_color=PALETTE["text"]).grid(row=0, column=0, columnspan=4, sticky="w", padx=16, pady=(10, 6))
+        eq_head = ctk.CTkFrame(eq_card, fg_color="transparent")
+        eq_head.grid(row=0, column=0, columnspan=4, sticky="ew", padx=14, pady=(8, 4))
+        ctk.CTkLabel(
+            eq_head, text="  Device Equivalence Calculator",
+            image=_ctk_icon("calc", 15, "#22C55E"), compound="left",
+            font=ctk.CTkFont(size=13, weight="bold"), text_color=PALETTE["text"]
+        ).pack(side="left")
+        ctk.CTkButton(
+            eq_head, text=" Calculate", image=_ctk_icon("calc", 13, "#FFFFFF"), compound="left",
+            width=98, height=26, corner_radius=8, fg_color=PALETTE["green"], hover_color=PALETTE["green_bright"],
+            text_color="#FFFFFF", font=ctk.CTkFont(size=11, weight="bold"), command=self._apply_cap,
+        ).pack(side="right")
 
-        self.eq_phone = self._make_eq_box(eq_card, 0, "4,000 mAh SMARTPHONE", "0.00%", "0.000 full 15.4 Wh charges", PALETTE["green"])
-        self.eq_talk = self._make_eq_box(eq_card, 1, "EMERGENCY TALK-TIME", "0.0 min", "At 1.2 W cellular draw", PALETTE["amber"])
-        self.eq_sign = self._make_eq_box(eq_card, 2, "5V EVACUATION SIGN", "0.0 min", "Full (1.5kΩ): 0.0 min", PALETTE["teal"])
-        self.eq_led12 = self._make_eq_box(eq_card, 3, "12V PATHWAY LAMP", "0.0 min", "At 3.0 W campus LED load", PALETTE["green_bright"])
+        self.eq_phone = self._make_eq_box(eq_card, 0, "4,000 mAh SMARTPHONE", "0.00%", "0.000 full 15.4 Wh charges", PALETTE["green_bright"], "phone")
+        self.eq_talk = self._make_eq_box(eq_card, 1, "EMERGENCY TALK-TIME", "0.0 min", "At 1.2 W cellular draw", PALETTE["amber"], "live")
+        self.eq_sign = self._make_eq_box(eq_card, 2, "5V EVACUATION SIGN", "0.0 min", "Full (1.5kΩ): 0.0 min", PALETTE["purple"], "bolt")
+        self.eq_led12 = self._make_eq_box(eq_card, 3, "12V PATHWAY LAMP", "0.0 min", "At 3.0 W campus LED load", PALETTE["green_bright"], "lamp")
+        self.eq_cards = (self.eq_phone, self.eq_talk, self.eq_sign, self.eq_led12)
 
-    def _make_eq_box(self, parent, col, title, val, sub, accent):
-        box = ctk.CTkFrame(parent, fg_color=PALETTE["card_soft"], corner_radius=10, border_width=1, border_color=PALETTE["border"])
-        box.grid(row=1, column=col, sticky="ew", padx=(12 if col == 0 else 6, 12 if col == 3 else 6), pady=(0, 12))
-        ctk.CTkFrame(box, height=3, fg_color=accent, corner_radius=3).pack(fill="x", padx=10, pady=(8, 4))
-        ctk.CTkLabel(box, text=title, font=ctk.CTkFont(size=10, weight="bold"), text_color=PALETTE["muted"]).pack(anchor="w", padx=12)
-        v = ctk.CTkLabel(box, text=val, font=ctk.CTkFont(family="Consolas", size=18, weight="bold"), text_color=accent)
-        v.pack(anchor="w", padx=12)
-        s = ctk.CTkLabel(box, text=sub, font=ctk.CTkFont(size=10), text_color=PALETTE["muted"])
-        s.pack(anchor="w", padx=12, pady=(2, 8))
-        return v, s
+    def _make_eq_box(self, parent, col, title, val, sub, accent, icon_kind):
+        card = NeonKpiCard(parent, title, "SIM", val, sub, accent, icon_kind=icon_kind, mode="Dark", height=86)
+        card.grid(row=1, column=col, sticky="ew", padx=(12 if col == 0 else 6, 12 if col == 3 else 6), pady=(0, 10))
+        return card
+
+    def set_mode(self, mode):
+        self.batt_ring.set_mode(mode)
+        for c in self.period_cards.values():
+            c.set_mode(mode)
+        for c in self.eq_cards:
+            c.set_mode(mode)
 
     def set_window(self, win):
         self.current_window = win
@@ -1344,11 +1450,7 @@ class TimeAnalyticsView(ctk.CTkFrame):
                 text_color="#FFFFFF" if active else pick(PALETTE["text"], mode),
             )
         for k, c in self.period_cards.items():
-            active = k == win
-            c.configure(
-                border_width=2 if active else 1,
-                border_color=PALETTE["amber"] if active else PALETTE["border"],
-            )
+            c.set_active(k == win)
         self.refresh()
 
     def _apply_cap(self):
@@ -1391,22 +1493,26 @@ class TimeAnalyticsView(ctk.CTkFrame):
 
     def refresh(self):
         mode = ctk.get_appearance_mode()
-        self.batt_ring.set_mode(mode)
+        self.set_mode(mode)
         if not self.app.db.connected:
             fg = pick(PALETTE["text"], mode)
             self.ax.clear()
             self.ax2.clear()
             apply_matplotlib_theme(self.fig, self.ax, mode, ax2=self.ax2)
+            self.ax2.grid(False)
+            self.ax2.yaxis.set_label_position("right")
+            self.ax2.yaxis.tick_right()
+            self.ax.set_ylabel("Energy (J)", color=PALETTE["green_bright"], fontsize=9)
+            self.ax2.set_ylabel("Footsteps", color=PALETTE["amber"], fontsize=9)
             self.ax.set_title(f"Power & Footstep Generation ({self.current_window.upper()})", color=fg, fontsize=10)
             self.fig.tight_layout()
             self.canvas.draw_idle()
             return
 
         periods = self.app.db.get_period_counters()
-        for k, (vl, sl) in self.period_labels.items():
+        for k, card in self.period_cards.items():
             d = periods[k]
-            vl.configure(text=f"{d['steps']:,} steps")
-            sl.configure(text=f"{d['joules']:.2f} J • {d['mwh']:.2f} mWh")
+            card.set_values(f"{d['steps']:,} steps", f"{d['joules']:.2f} J • {d['mwh']:.2f} mWh")
 
         summary = self.app.db.get_dashboard_summary()
         cadence = self.app.db.get_cadence_spm(minutes=5)
@@ -1422,12 +1528,10 @@ class TimeAnalyticsView(ctk.CTkFrame):
         self.cadence_lbl.configure(text=f"Cadence: {cadence:.1f} spm")
         self.load_draw_lbl.configure(text=f"Total Output Draw: {eq['load_mw']:.1f} mW ({eq['load_ma']:.1f} mA)")
 
-        self.eq_phone[0].configure(text=f"{eq['phone_4000mah_pct']:.2f}%")
-        self.eq_phone[1].configure(text=f"{eq['phones_full_count']:.3f} full 15.4 Wh charges")
-        self.eq_talk[0].configure(text=f"{eq['emergency_talk_min']:.1f} min")
-        self.eq_sign[0].configure(text=f"{eq['sign_dim_runtime_min']:.1f} min (Dim)")
-        self.eq_sign[1].configure(text=f"Full (1.5kΩ): {eq['sign_full_runtime_min']:.1f} min")
-        self.eq_led12[0].configure(text=f"{eq['led_12v_runtime_min']:.1f} min")
+        self.eq_phone.set_values(f"{eq['phone_4000mah_pct']:.2f}%", f"{eq['phones_full_count']:.3f} full 15.4 Wh charges")
+        self.eq_talk.set_values(f"{eq['emergency_talk_min']:.1f} min", "At 1.2 W cellular draw")
+        self.eq_sign.set_values(f"{eq['sign_dim_runtime_min']:.1f} min (Dim)", f"Full (1.5kΩ): {eq['sign_full_runtime_min']:.1f} min")
+        self.eq_led12.set_values(f"{eq['led_12v_runtime_min']:.1f} min", "At 3.0 W campus LED load")
 
         ts = self.app.db.get_timeseries(self.current_window)
         self.window_sum_lbl.configure(text=f"Window ({ts['window'].upper()}) total: {ts['total_steps']:,} steps • {ts['total_joules']:.2f} J")
@@ -1443,10 +1547,13 @@ class TimeAnalyticsView(ctk.CTkFrame):
         self.ax.clear()
         self.ax2.clear()
         apply_matplotlib_theme(self.fig, self.ax, mode, ax2=self.ax2)
+        self.ax2.grid(False)
+        self.ax2.yaxis.set_label_position("right")
+        self.ax2.yaxis.tick_right()
 
         x = list(range(len(ts["labels"])))
-        self.ax.bar(x, ts["joules"], color=PALETTE["green_bright"], alpha=0.78, label="Joules")
-        self.ax2.plot(x, ts["steps"], color=PALETTE["amber"], marker="o", markersize=3, linewidth=1.8, label="Steps")
+        b1 = self.ax.bar(x, ts["joules"], color=PALETTE["green_bright"], edgecolor=PALETTE["emerald_glow"], linewidth=0.8, alpha=0.82, label="Energy (J)")
+        l1 = self.ax2.plot(x, ts["steps"], color=PALETTE["amber"], marker="o", markersize=3.5, linewidth=1.9, label=f"Footsteps ({ts['window'].upper()})")
 
         step_tick = max(1, len(x) // 6)
         self.ax.set_xticks(x[::step_tick])
@@ -1454,5 +1561,8 @@ class TimeAnalyticsView(ctk.CTkFrame):
         self.ax.set_ylabel("Energy (J)", color=PALETTE["green_bright"], fontsize=9)
         self.ax2.set_ylabel("Footsteps", color=PALETTE["amber"], fontsize=9)
         self.ax.set_title(f"Power & Footstep Generation ({ts['window'].upper()})", color=fg, fontsize=10)
+        handles = [b1] + l1
+        labels_leg = [h.get_label() for h in handles]
+        self.ax.legend(handles, labels_leg, loc="upper right", frameon=False, labelcolor=fg, fontsize=8, ncol=2)
         self.fig.tight_layout()
         self.canvas.draw_idle()

@@ -269,8 +269,83 @@ def make_icon(kind, size=18, color="#E8F5E4"):
     elif kind == "trend":
         d.line([(s * 0.12, s * 0.76), (s * 0.38, s * 0.50), (s * 0.56, s * 0.62), (s * 0.86, s * 0.22)], fill=rgb, width=lw)
         d.polygon([(s * 0.88, s * 0.20), (s * 0.66, s * 0.22), (s * 0.84, s * 0.42)], fill=rgb)
+    elif kind == "calc":
+        d.rounded_rectangle((s * 0.20, s * 0.12, s * 0.80, s * 0.88), radius=4, outline=rgb, width=lw)
+        d.rectangle((s * 0.30, s * 0.24, s * 0.70, s * 0.38), fill=rgb)
+        for ry in (0.50, 0.68):
+            for cx_dot in (0.34, 0.50, 0.66):
+                d.ellipse((s * cx_dot - 2, s * ry - 2, s * cx_dot + 2, s * ry + 2), fill=rgb)
+    elif kind == "pencil":
+        d.line((s * 0.22, s * 0.78, s * 0.74, s * 0.26), fill=rgb, width=lw + 1)
+        d.polygon([(s * 0.16, s * 0.84), (s * 0.22, s * 0.64), (s * 0.36, s * 0.78)], fill=rgb)
+        d.line((s * 0.66, s * 0.18, s * 0.82, s * 0.34), fill=rgb, width=lw)
+    elif kind == "trash":
+        d.line((s * 0.20, s * 0.26, s * 0.80, s * 0.26), fill=rgb, width=lw)
+        d.line((s * 0.38, s * 0.16, s * 0.62, s * 0.16), fill=rgb, width=lw)
+        d.rounded_rectangle((s * 0.26, s * 0.26, s * 0.74, s * 0.84), radius=3, outline=rgb, width=lw)
+        d.line((s * 0.42, s * 0.40, s * 0.42, s * 0.72), fill=rgb, width=max(2, lw - 1))
+        d.line((s * 0.58, s * 0.40, s * 0.58, s * 0.72), fill=rgb, width=max(2, lw - 1))
+    elif kind == "refresh":
+        d.arc((s * 0.18, s * 0.18, s * 0.82, s * 0.82), start=40, end=320, fill=rgb, width=lw)
+        d.polygon([(s * 0.84, s * 0.36), (s * 0.64, s * 0.36), (s * 0.80, s * 0.16)], fill=rgb)
+    elif kind == "hourglass":
+        d.line((s * 0.24, s * 0.16, s * 0.76, s * 0.16), fill=rgb, width=lw)
+        d.line((s * 0.24, s * 0.84, s * 0.76, s * 0.84), fill=rgb, width=lw)
+        d.polygon([(s * 0.28, s * 0.18), (s * 0.72, s * 0.18), (s * 0.50, s * 0.50)], fill=rgb)
+        d.polygon([(s * 0.28, s * 0.82), (s * 0.72, s * 0.82), (s * 0.50, s * 0.50)], outline=rgb, width=lw)
+    elif kind == "calendar":
+        d.rounded_rectangle((s * 0.16, s * 0.24, s * 0.84, s * 0.84), radius=4, outline=rgb, width=lw)
+        d.line((s * 0.16, s * 0.44, s * 0.84, s * 0.44), fill=rgb, width=lw)
+        d.line((s * 0.34, s * 0.14, s * 0.34, s * 0.30), fill=rgb, width=lw)
+        d.line((s * 0.66, s * 0.14, s * 0.66, s * 0.30), fill=rgb, width=lw)
+    elif kind == "phone":
+        d.rounded_rectangle((s * 0.28, s * 0.12, s * 0.72, s * 0.88), radius=5, outline=rgb, width=lw)
+        d.line((s * 0.42, s * 0.76, s * 0.58, s * 0.76), fill=rgb, width=lw)
+    elif kind == "lamp":
+        d.polygon([(s * 0.32, s * 0.22), (s * 0.68, s * 0.22), (s * 0.78, s * 0.50), (s * 0.22, s * 0.50)], fill=rgb)
+        d.line((s * 0.50, s * 0.50, s * 0.50, s * 0.84), fill=rgb, width=lw)
+        d.line((s * 0.34, s * 0.84, s * 0.66, s * 0.84), fill=rgb, width=lw)
 
     return img.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def render_horizon_card(width, height, accent_hex, mode, active=False, radius=12):
+    """Generates a neon-rimmed horizon card with a subtle bottom-right sparkline silhouette."""
+    w = max(80, int(width))
+    h = max(60, int(height))
+    base_card = render_neon_card(w, h, accent_hex, mode, icon_kind=None, radius=radius)
+
+    # Subtle sparkline area silhouette in bottom-right
+    acc_rgb = hex_to_rgb(accent_hex)
+    spark = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(spark)
+    x0 = int(w * 0.50)
+    pts = [
+        (x0, h - 4),
+        (x0 + int(w * 0.08), int(h * 0.74)),
+        (x0 + int(w * 0.16), int(h * 0.80)),
+        (x0 + int(w * 0.25), int(h * 0.56)),
+        (x0 + int(w * 0.34), int(h * 0.68)),
+        (x0 + int(w * 0.43), int(h * 0.42)),
+        (w - 5, int(h * 0.64)),
+        (w - 5, h - 4),
+    ]
+    fill_a = 52 if (active and mode == "Dark") else (34 if mode == "Dark" else 26)
+    line_a = 155 if active else 95
+    sd.polygon(pts, fill=acc_rgb + (fill_a,))
+    sd.line(pts[1:-1], fill=lerp_rgb(acc_rgb, (255, 255, 255), 0.2) + (line_a,), width=2)
+
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((3, 3, w - 4, h - 4), radius=radius, fill=255)
+    spark_masked = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    spark_masked.paste(spark, (0, 0), mask)
+    out = Image.alpha_composite(base_card, spark_masked)
+
+    if active:
+        rim = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        ImageDraw.Draw(rim).rounded_rectangle((2, 2, w - 3, h - 3), radius=radius, outline=lerp_rgb(acc_rgb, (255, 255, 255), 0.25) + (245,), width=2)
+        out = Image.alpha_composite(out, rim)
+    return out
 
 
 def render_supersampled_arc_gauge(width, height, cx, cy, r, frac, active_hex, track_hex, mode):

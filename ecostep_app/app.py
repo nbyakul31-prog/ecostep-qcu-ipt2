@@ -553,7 +553,15 @@ class EcoStepApp(ctk.CTk):
         self._banner_photo = ImageTk.PhotoImage(img)
         self.topbar_canvas.create_image(0, 0, anchor="nw", image=self._banner_photo, tags="bg_art")
 
-        leaf = make_icon("leaf", size=28, color="#22C55E" if mode == "Dark" else "#15803D")
+        tab_icon_map = {
+            "live": "leaf",
+            "time": "time",
+            "runs": "runs",
+            "signs": "bolt",
+            "components": "cube",
+        }
+        icon_kind = tab_icon_map.get(getattr(self, "active_tab", "live"), "leaf")
+        leaf = make_icon(icon_kind, size=26, color="#22C55E" if mode == "Dark" else "#15803D")
         self._banner_leaf = ImageTk.PhotoImage(leaf)
         self.topbar_canvas.create_image(20, h // 2, anchor="w", image=self._banner_leaf, tags="bg_art")
 
@@ -702,6 +710,8 @@ class EcoStepApp(ctk.CTk):
             card.set_mode(mode)
         self.meter.set_mode(mode)
         self.diag_drawer.set_mode(mode)
+        self.tabs["components"].set_mode(mode)
+        self.tabs["time"].set_mode(mode)
         if self.active_tab == "live":
             self._redraw_waveform()
         else:
