@@ -1,52 +1,73 @@
 """
-EcoStep QCU: MicroPython CSV Telemetry Node (ESP32-D0WD-V3 on COM10)
-Matches user hardware wiring:
-  - GPIO 34 (D34): Supercapacitor Voltage via 100kOhm / 100kOhm divider (2.0x)
-  - GPIO 32 (D32): Step Counter from 2 Dummy Piezos (1MOhm bleed + 3.3V Zener)
+EcoStep QCU: MicroPython CSV Telemetry Node (ESP32-D0WD-V3 + ADS1115 + D13 Button)
+Matches current classmate hardware wiring (2026-12-01):
+  - ADS1115 (16-bit I2C ADC, auto-scan 0x48-0x4B):
+      * VDD -> ESP32 3V3 | GND -> ESP32 GND & Cap (-)
+      * SCL -> ESP32 D15 (GPIO 15)
+      * SDA -> ESP32 D2  (GPIO 2)  <-- Built-in Blue D2 LED disabled to avoid I2C conflict
+      * A0  -> Supercapacitor (+) via resistor network
+  - Step Counting Push Button ("Botton for counting"):
+      * D13 (GPIO 13, internal PULL_UP) -> Button -> GND
   - GPIO 0  (BOOT): Built-in test button (always active for bench testing)
-  - GPIO 2  (D2): Built-in Blue LED (flashes on every footstep)
-  - GPIO 19 (D19): Sign PWM output (100% burst on step -> 20% dim standby)
+  - GPIO 19 (D19):  Sign PWM output (100% burst on step -> 20% dim standby)
 
 Streams at 115,200 baud (8-N-1):
   DATA,<step_number>,<adc_raw_10bit>,<v_cap_volts>
-  CAP,<adc_raw_10bit>,<v_cap_volts>   (periodic supercap voltage readout)
+  CAP,<adc_raw_10bit>,<v_cap_volts>
 """
 
 import os
 import select
+import struct
 import sys
 import time
-from machine import ADC, PWM, Pin
+from machine import ADC, I2C, PWM, Pin
 
 # ---------------------------------------------------------------------------
 # CONFIGURATION
 # ---------------------------------------------------------------------------
-HARDWARE_SENSORS = True   # Watches D32 (piezo trigger) & reads D34 (supercap)
-DEBOUNCE_MS = 250
-STEP_ADC_THRESHOLD = 140  # 10-bit threshold (~0.45V) above bleed noise floor
+HARDWARE_SENSORS = True   # True: reads ADS1115 A0 & D13 button | False: Bench Sim
+DEBOUNCE_MS = 200
 
-DIVIDER_CAP_RATIO = 2.00  # (100k + 100k) / 100k = 2.0x for Supercapacitor on D34
+STEP_BUTTON_PIN = 13      # D13 (GPIO 13) -> Button -> GND
+I2C_SCL_PIN = 15          # D15 (GPIO 15) -> ADS1115 SCL
+I2C_SDA_PIN = 2           # D2  (GPIO 2)  -> ADS1115 SDA (do NOT drive D2 as LED!)
+I2C_FREQ = 100000
+
+# Set 2.00 if white tape on A0 has a 100k/100k divider to GND; 1.00 if series/direct
+DIVIDER_CAP_RATIO = 1.00
+CAP_MAX_SCALE_V = 6.60    # Maps 0..6.60V -> 0..1023 for PostgreSQL schema check
 ADC_VREF = 3.30
 ADC_10BIT_MAX = 1023.0
+
+# ADS1115 Single-Shot AIN0 Config: OS=1, MUX=100(AIN0), PGA=001(+-4.096V), MODE=1, DR=860SPS, COMP=off
+_ADS_REG_CONV = 0x00
+_ADS_REG_CFG = 0x01
+_ADS_CFG_AIN0_4V = 0xC3E3
+_ADS_LSB_V = 4.096 / 32768.0  # 0.000125 V per bit (0.125 mV)
 
 PWM_FREQ = 5000
 PWM_DUTY_DIM = 13107   # ~20% Dim Mode
 PWM_DUTY_FULL = 65535  # 100% Full Mode
 
 # ---------------------------------------------------------------------------
-# PIN SETUP (30-pin ESP32-WROOM-32 DevKit)
+# PIN & I2C SETUP (30-pin ESP32-WROOM-32 DevKit)
 # ---------------------------------------------------------------------------
-btn_boot = Pin(0, Pin.IN, Pin.PULL_UP)   # Built-in BOOT button (active LOW)
-led_status = Pin(2, Pin.OUT)             # Built-in Blue D2 LED
-led_status.value(0)
+btn_boot = Pin(0, Pin.IN, Pin.PULL_UP)  # Built-in BOOT button (active LOW)
 
-adc_supercap = ADC(Pin(34))              # D34: Supercapacitor (+) via 100k/100k
-adc_supercap.atten(ADC.ATTN_11DB)        # 0 - 3.3V input range (0 - 6.6V cap)
-
-adc_step = ADC(Pin(32))                  # D32: 2 Dummy Piezos (+) + 1M + 3.3V Zener
-adc_step.atten(ADC.ATTN_11DB)
+if STEP_BUTTON_PIN in (34, 35, 36, 39):
+    btn_step = Pin(STEP_BUTTON_PIN, Pin.IN)  # Input-only GPIOs have no internal pull-up
+else:
+    btn_step = Pin(STEP_BUTTON_PIN, Pin.IN, Pin.PULL_UP)
 
 pwm_sign = PWM(Pin(19), freq=PWM_FREQ, duty_u16=PWM_DUTY_DIM)
+
+# Fallback ADC in case ADS1115 isn't seated/detected during bench checks
+adc_fallback = ADC(Pin(34))
+adc_fallback.atten(ADC.ATTN_11DB)
+
+i2c = I2C(0, scl=Pin(I2C_SCL_PIN), sda=Pin(I2C_SDA_PIN), freq=I2C_FREQ)
+ads_addr = None
 
 # ---------------------------------------------------------------------------
 # RUNTIME STATE
@@ -54,6 +75,7 @@ pwm_sign = PWM(Pin(19), freq=PWM_FREQ, duty_u16=PWM_DUTY_DIM)
 step_number = 0
 last_adc_raw = 0
 last_cap_volts = 0.0
+last_pin_mv = 0.0
 sim_cap_volts = 0.0
 last_step_ms = 0
 last_cap_ms = 0
@@ -67,19 +89,75 @@ def _rand_unit():
     return int.from_bytes(os.urandom(2), "big") / 65536.0
 
 
-def _read_adc_10bit(adc_obj, samples=8):
+def scan_ads1115():
+    """Auto-detects ADS1115 address (0x48-0x4B) when ADDR pin is left unconnected."""
+    global ads_addr
+    try:
+        found = i2c.scan()
+    except OSError:
+        found = []
+    for candidate in (0x48, 0x49, 0x4A, 0x4B):
+        if candidate in found:
+            ads_addr = candidate
+            return ads_addr
+    ads_addr = None
+    return None
+
+
+def _read_ads1115_pin_volts():
+    """Reads single-ended ADS1115 AIN0 (A0) in Volts at +-4.096V PGA (0.125 mV/bit)."""
+    global ads_addr
+    if ads_addr is None:
+        scan_ads1115()
+    if ads_addr is None:
+        return None
+
+    try:
+        cfg_bytes = struct.pack(">H", _ADS_CFG_AIN0_4V)
+        i2c.writeto_mem(ads_addr, _ADS_REG_CFG, cfg_bytes)
+
+        # Wait for conversion complete (bit 15 == 1), max ~15 ms
+        t0 = time.ticks_ms()
+        while time.ticks_diff(time.ticks_ms(), t0) < 15:
+            status = struct.unpack(">H", i2c.readfrom_mem(ads_addr, _ADS_REG_CFG, 2))[0]
+            if status & 0x8000:
+                break
+            time.sleep_ms(1)
+
+        raw_signed = struct.unpack(">h", i2c.readfrom_mem(ads_addr, _ADS_REG_CONV, 2))[0]
+        if raw_signed < 0:
+            raw_signed = 0
+        return raw_signed * _ADS_LSB_V
+    except OSError:
+        ads_addr = None
+        return None
+
+
+def _read_fallback_adc10(samples=8):
     total = 0
     for _ in range(samples):
-        total += adc_obj.read() >> 2  # Scale 12-bit (0-4095) -> 10-bit (0-1023)
+        total += adc_fallback.read() >> 2
         time.sleep_us(50)
     return int(total / samples)
 
 
 def read_supercap():
-    """Returns (adc_raw_10bit, v_cap_volts) from D34 (100k/100k = 2.0x)."""
-    raw10 = _read_adc_10bit(adc_supercap, 12)
-    volts = round((raw10 / ADC_10BIT_MAX) * ADC_VREF * DIVIDER_CAP_RATIO, 2)
-    return raw10, volts
+    """Returns (adc_raw_0_to_1023, v_cap_volts) via ADS1115 A0 or fallback D34."""
+    global last_pin_mv
+
+    v_pin = _read_ads1115_pin_volts()
+    if v_pin is not None:
+        last_pin_mv = round(v_pin * 1000.0, 2)
+        v_cap = round(v_pin * DIVIDER_CAP_RATIO, 4)
+        raw10 = int(min(1023, max(0, (v_cap / CAP_MAX_SCALE_V) * ADC_10BIT_MAX)))
+        return raw10, v_cap
+
+    # Fallback if ADS1115 is unreachable
+    raw10 = _read_fallback_adc10(8)
+    v_pin_fb = (raw10 / ADC_10BIT_MAX) * ADC_VREF
+    last_pin_mv = round(v_pin_fb * 1000.0, 2)
+    v_cap = round(v_pin_fb * 2.0, 4)
+    return raw10, v_cap
 
 
 def trigger_step(simulated=False):
@@ -90,25 +168,21 @@ def trigger_step(simulated=False):
         return
     last_step_ms = now
 
-    led_status.value(1)
     pwm_sign.duty_u16(PWM_DUTY_FULL)
     sign_burst_until = time.ticks_add(now, 220)
 
     if HARDWARE_SENSORS and not simulated:
         raw10, v_cap = read_supercap()
     else:
-        # Bench simulation increments simulated supercap charge realistically (0 -> 5.2V)
         sim_cap_volts = min(5.20, sim_cap_volts + 0.08 + (_rand_unit() * 0.07))
         v_cap = round(sim_cap_volts, 2)
-        raw10 = int(min(1023, (v_cap / (ADC_VREF * DIVIDER_CAP_RATIO)) * ADC_10BIT_MAX))
+        raw10 = int(min(1023, (v_cap / CAP_MAX_SCALE_V) * ADC_10BIT_MAX))
 
     step_number += 1
     last_adc_raw = raw10
     last_cap_volts = v_cap
 
-    print("DATA,{},{},{:.2f}".format(step_number, last_adc_raw, last_cap_volts))
-    time.sleep_ms(120)
-    led_status.value(0)
+    print("DATA,{},{},{:.4f}".format(step_number, last_adc_raw, last_cap_volts))
 
 
 def handle_command(cmd):
@@ -143,7 +217,9 @@ def handle_command(cmd):
         print("SIGN,DIM")
     elif cmd == "?":
         mode_str = "TILE" if HARDWARE_SENSORS else "BENCH"
-        print("READY,{},{},{},{:.2f}".format(mode_str, step_number, last_adc_raw, last_cap_volts))
+        print("READY,{},{},{},{:.4f}".format(mode_str, step_number, last_adc_raw, last_cap_volts))
+        addr_lbl = hex(ads_addr) if ads_addr is not None else "NONE"
+        print("INFO,ADS1115,{},A0={}mV,BTN=D{}".format(addr_lbl, last_pin_mv, STEP_BUTTON_PIN))
 
 
 def main():
@@ -152,10 +228,20 @@ def main():
     poll = select.poll()
     poll.register(sys.stdin, select.POLLIN)
     cmd_buf = ""
-    prev_btn = 1
+
+    detected = scan_ads1115()
+    if detected is not None:
+        print("INFO,ADS1115_FOUND,{},SCL=D{},SDA=D{},BTN=D{}".format(hex(detected), I2C_SCL_PIN, I2C_SDA_PIN, STEP_BUTTON_PIN))
+    else:
+        print("WARN,ADS1115_NOT_FOUND,SCL=D{},SDA=D{},FALLBACK=D34".format(I2C_SCL_PIN, I2C_SDA_PIN))
+
+    # Wait briefly so USB-UART DTR/RTS reset bounce settles before sampling buttons
+    time.sleep_ms(150)
+    prev_boot = btn_boot.value()
+    prev_btn = btn_step.value()
 
     mode_str = "TILE" if HARDWARE_SENSORS else "BENCH"
-    print("READY,{},0,0,0.00".format(mode_str))
+    print("READY,{},0,0,0.0000".format(mode_str))
     last_cap_ms = time.ticks_ms()
 
     while True:
@@ -181,17 +267,21 @@ def main():
                     cmd_buf = ""
 
         # Built-in BOOT button always works for quick bench testing
-        cur_btn = btn_boot.value()
-        if prev_btn == 1 and cur_btn == 0:
+        cur_boot = btn_boot.value()
+        if prev_boot == 1 and cur_boot == 0:
             pending_step = True
             pending_sim = not HARDWARE_SENSORS
-        prev_btn = cur_btn
+        prev_boot = cur_boot
 
-        # Real 2-Dummy-Piezo Step Trigger on D32 (GPIO 32)
+        # Physical Step Button on D13 -> GND (Tile Mode)
         if HARDWARE_SENSORS and not pending_step:
-            if (adc_step.read() >> 2) > STEP_ADC_THRESHOLD:
+            cur_btn = btn_step.value()
+            if prev_btn == 1 and cur_btn == 0:
                 pending_step = True
                 pending_sim = False
+            prev_btn = cur_btn
+        else:
+            prev_btn = btn_step.value()
 
         if pending_step:
             is_sim = pending_sim
@@ -206,10 +296,10 @@ def main():
         # Periodic 2s Supercapacitor readout in Tile Mode (without incrementing step)
         if HARDWARE_SENSORS and time.ticks_diff(now, last_cap_ms) >= 2000:
             raw10, v_cap = read_supercap()
-            print("CAP,{},{:.2f}".format(raw10, v_cap))
+            print("CAP,{},{:.4f}".format(raw10, v_cap))
             last_cap_ms = now
 
-        time.sleep_ms(20)
+        time.sleep_ms(5)
 
 
 if __name__ == "__main__":
@@ -217,5 +307,4 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         pwm_sign.duty_u16(PWM_DUTY_DIM)
-        led_status.value(0)
         print("STOPPED")

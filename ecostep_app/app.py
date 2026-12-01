@@ -582,13 +582,13 @@ class EcoStepApp(ctk.CTk):
         kpis.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         kpis.grid_columnconfigure((0, 1, 2, 3), weight=1)
 
-        self.kpi_steps = NeonKpiCard(kpis, "FOOTSTEP ENGINE", "D32", "0", "Cadence: 0.0 steps/min", PALETTE["green_bright"], "foot", mode="Dark")
+        self.kpi_steps = NeonKpiCard(kpis, "FOOTSTEP ENGINE", "D13", "0", "Cadence: 0.0 steps/min", PALETTE["green_bright"], "foot", mode="Dark")
         self.kpi_steps.grid(row=0, column=0, sticky="ew", padx=(0, 6))
 
-        self.kpi_volts = NeonKpiCard(kpis, "SUPERCAP VOLTAGE", "D34 2X", "0.00 V", "Raw sample: 0 / 1023", PALETTE["amber"], "cap", mode="Dark")
+        self.kpi_volts = NeonKpiCard(kpis, "SUPERCAP VOLTAGE", "ADS1115", "0.0000 V", "0.0 mV • Raw 0 / 1023", PALETTE["amber"], "cap", mode="Dark")
         self.kpi_volts.grid(row=0, column=1, sticky="ew", padx=6)
 
-        self.kpi_joules = NeonKpiCard(kpis, "SUPERCAP ENERGY", "½CV²", "0.000 J", "1.0F Cap • 0.0% of 5.5V (0.000 mWh)", PALETTE["teal"], "cap", mode="Dark")
+        self.kpi_joules = NeonKpiCard(kpis, "SUPERCAP ENERGY", "½CV²", "0.0000 J", "1.0F Cap • 0.0 mJ • 0.0% of 5.5V", PALETTE["teal"], "cap", mode="Dark")
         self.kpi_joules.grid(row=0, column=2, sticky="ew", padx=6)
 
         self.kpi_db = NeonKpiCard(kpis, "PG18 LEDGER", "3NF", "0 logs", "PostgreSQL ecostep_qcu_db", PALETTE["purple"], "ledger", mode="Dark")
@@ -754,8 +754,8 @@ class EcoStepApp(ctk.CTk):
     def _update_supercap_energy_card(self, volts):
         self.current_cap_volts = max(0.0, float(volts))
         sc = analytics.compute_supercap_energy(self.current_cap_volts)
-        val_str = f"{sc['millijoules']:.1f} mJ" if 0 < sc["joules"] < 0.05 else f"{sc['joules']:.3f} J"
-        sub_txt = f"1.0F Cap • {sc['charge_pct']:.1f}% of 5.5V ({sc['mwh']:.3f} mWh)"
+        val_str = f"{sc['millijoules']:.2f} mJ" if 0 < sc["joules"] < 0.05 else f"{sc['joules']:.4f} J"
+        sub_txt = f"1.0F Cap • {sc['millijoules']:.1f} mJ • {sc['charge_pct']:.1f}% of 5.5V"
         self.kpi_joules.set_values(val_text=val_str, sub_text=sub_txt)
 
     def _on_quick_step(self):
@@ -765,9 +765,9 @@ class EcoStepApp(ctk.CTk):
         self.step_counter += 1
         self.demo_volts = round(min(5.60, self.demo_volts + 0.34) if self.demo_volts < 5.4 else 0.34, 2)
         adc_raw = int((self.demo_volts / 6.6) * 1023)
-        sub_txt = f"⚠ Near 6.6V D34 limit! ({adc_raw}/1023)" if self.demo_volts >= 5.5 else f"Demo preview: {adc_raw} / 1023"
+        sub_txt = f"⚠ Near 6.6V cap limit! ({adc_raw}/1023)" if self.demo_volts >= 5.5 else f"Demo preview: {self.demo_volts * 1000.0:.0f} mV ({adc_raw}/1023)"
         self.kpi_steps.set_values(val_text=str(self.step_counter))
-        self.kpi_volts.set_values(val_text=f"{self.demo_volts:.2f} V", sub_text=sub_txt)
+        self.kpi_volts.set_values(val_text=f"{self.demo_volts:.4f} V", sub_text=sub_txt)
         self._update_supercap_energy_card(self.demo_volts)
         self.meter.update_reading(self.demo_volts, adc_raw=adc_raw, pulse=True)
         self.wave_x.append(self.step_counter)
@@ -908,30 +908,30 @@ class EcoStepApp(ctk.CTk):
             elif kind == "cap":
                 raw = evt["adc_raw"]
                 volts = evt["adc_voltage"]
-                sub_txt = f"⚠ Near 6.6V D34 limit! ({raw}/1023)" if volts >= 5.5 else f"Raw sample: {raw} / 1023"
-                self.kpi_volts.set_values(val_text=f"{volts:.2f} V", sub_text=sub_txt)
+                sub_txt = f"⚠ Near 6.6V cap limit! ({raw}/1023)" if volts >= 5.5 else f"{volts * 1000.0:.2f} mV • Raw {raw} / 1023"
+                self.kpi_volts.set_values(val_text=f"{volts:.4f} V", sub_text=sub_txt)
                 self._update_supercap_energy_card(volts)
                 self.meter.update_reading(volts, adc_raw=raw, pulse=False)
-                self.diag_drawer.log_event("rx_cap", "RX", evt.get("raw_line", f"CAP,{raw},{volts:.2f}"), count_rx=True)
+                self.diag_drawer.log_event("rx_cap", "RX", evt.get("raw_line", f"CAP,{raw},{volts:.4f}"), count_rx=True)
             elif kind == "data":
                 self.step_counter = evt["step_number"]
                 raw = evt["adc_raw"]
                 volts = evt["adc_voltage"]
-                sub_txt = f"⚠ Near 6.6V D34 limit! ({raw}/1023)" if volts >= 5.5 else f"Raw sample: {raw} / 1023"
+                sub_txt = f"⚠ Near 6.6V cap limit! ({raw}/1023)" if volts >= 5.5 else f"{volts * 1000.0:.2f} mV • Raw {raw} / 1023"
                 self.kpi_steps.set_values(val_text=str(self.step_counter))
-                self.kpi_volts.set_values(val_text=f"{volts:.2f} V", sub_text=sub_txt)
+                self.kpi_volts.set_values(val_text=f"{volts:.4f} V", sub_text=sub_txt)
                 self._update_supercap_energy_card(volts)
                 self.meter.update_reading(volts, adc_raw=raw, pulse=True)
                 self.wave_x.append(self.step_counter)
                 self.wave_v.append(volts)
                 self._redraw_waveform()
-                self.diag_drawer.log_event("rx_data", "RX", evt.get("raw_line", f"DATA,{self.step_counter},{raw},{volts:.2f}"), count_rx=True)
+                self.diag_drawer.log_event("rx_data", "RX", evt.get("raw_line", f"DATA,{self.step_counter},{raw},{volts:.4f}"), count_rx=True)
 
                 if self.db.connected and self.active_run_id:
                     self.db.insert_telemetry_log(self.active_run_id, self.step_counter, raw, volts)
                     updated = True
                 else:
-                    insert_zebra_row(self.live_tree, 0, ("RAM", "-", self.step_counter, raw, f"{volts:.2f}", 115200, "LIVE"))
+                    insert_zebra_row(self.live_tree, 0, ("RAM", "-", self.step_counter, raw, f"{volts:.4f}", 115200, "LIVE"))
 
         if updated:
             self.refresh_all()
@@ -977,7 +977,7 @@ class EcoStepApp(ctk.CTk):
                     color=PALETTE["green_bright"], linewidth=2.4
                 )
                 self.wave_ax.fill_between(list(self.wave_x), list(self.wave_v), color=PALETTE["green_bright"], alpha=0.22)
-            self.wave_ax.set_title("Supercapacitor Charge Curve (D34 • USB-C 115,200 Baud)", color=fg, fontsize=10)
+            self.wave_ax.set_title("Supercapacitor Charge Curve (ADS1115 A0 • USB-C 115,200 Baud)", color=fg, fontsize=10)
             self.wave_ax.set_ylabel("V_cap (V)", color=fg, fontsize=9)
             self.wave_ax.set_ylim(0, 6.2)
         else:

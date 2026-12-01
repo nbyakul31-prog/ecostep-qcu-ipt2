@@ -2,7 +2,7 @@
 
 > **Trigger Phrase:** When the user says **"Read the wire requirements"**, read this file in full before modifying hardware wiring notes or `esp32_micropython/main.py`.
 >
-> **Status:** Hardware verification paused pending hardware specialist classmate / team leader. Do **not** touch physical tile wiring or flash V2 pin changes until confirmed.
+> **Status:** Physical wiring updated (`2026-12-01`) with `ADS1115` (`D15` `SCL` / `D2` `SDA` / `A0` Supercap) and `D13` step-counter button. `esp32_micropython/main.py` updated locally and ready to flash on USB-C plug-in.
 
 ---
 
@@ -153,19 +153,20 @@ Supercap (-) ──────────────┴──┴──▶ ESP
 >   2. **Fixes stuck `~35 mJ` (`A0`):** Plugging `A0` into your blue `KAMCAP` supercap lets the app see tiny millivolt/millijoule climbs per stomp instead of staying stuck at `~35 mJ`.
 > - **Zero un-gluing needed:** It hooks onto the **4 empty holes on the TOP row of your ESP32** (`3V3`, `GND`, `D21`, `D22`)—no need to touch the hot glue underneath!
 
-- **Role & Capabilities:** High-precision **16-bit I2C ADC** (`0.125 mV/bit` at `±4.096V` gain, up to `860 SPS`) with 4 channels (`A0–A3`). Eliminates the ESP32's coarse `~6.45 mV` quantization and uncalibrated `~0.26 V` zero-offset floor so tiny `mV`/`mJ` rises on the `KAMCAP 1.0F` supercapacitor become visible.
-- **Physical ESP32 ↔ `ADS1115` Wiring (Uses OPEN Top Header Row):**
+- **Plain English (`esp32_micropython/main.py` updated `2026-12-01`):**
+  - Disabled the built-in blue LED blinking code on `D2` (`GPIO 2`) because `ADS1115 SDA` is now plugged directly onto `D2`.
+  - Added an automatic `ADS1115` I2C roll-call (`i2c.scan()` on `D15` `SCL` + `D2` `SDA`) so leaving `ADDR` unconnected works on `0x48`–`0x4B` automatically.
+  - Switched step detection from `D32` piezo ADC to the **`D13` (`GPIO 13`) -> Button -> GND** digital press trigger (`Pin.PULL_UP` + `200 ms` debounce).
+  - Kept `DATA,<step>,<adc_raw>,<v_cap>` and `CAP,<adc_raw>,<v_cap>` CSV formats unchanged so `ecostep_app` & PostgreSQL keep working with zero changes.
+
+- **Current Confirmed Hardware Connections (`2026-12-01` Photos):**
   ```text
-  ESP32 3V3 ──▶ ADS1115 VDD         (Keep at 3.3V, NOT VIN/5V, so I2C stays safe!)
-  ESP32 GND ──▶ ADS1115 GND + ADDR  (Tie ADDR to GND for I2C address 0x48)
-  ESP32 D21 ──▶ ADS1115 SDA
-  ESP32 D22 ──▶ ADS1115 SCL
+  ESP32 3V3 ──▶ ADS1115 VDD
+  ESP32 GND ──▶ ADS1115 GND ──▶ Supercapacitor (-)
+  ESP32 D15 ──▶ ADS1115 SCL
+  ESP32 D2  ──▶ ADS1115 SDA  (D2 blue LED disabled in firmware)
+  ADS1115 ADDR / ALRT / A1 / A2 / A3 ──▶ Not connected (auto-scanned via i2c.scan())
+  ADS1115 A0 ──▶ Blue resistor + tape ──▶ Supercapacitor (+)
+  ESP32 D13 ──▶ Step Counter Button ──▶ ESP32 GND
   ```
-- **Channel Options (Confirm Setup A vs Setup B with Leader/Hardware Specialist):**
-  - **Setup A (Both on `ADS1115`):**
-    - `ADS1115 A0` $\leftarrow$ Supercapacitor `100k/100k` divider midpoint (`V_cap` readout).
-    - `ADS1115 A1` $\leftarrow$ 1 Trigger Piezo **through `10 kΩ` series + `1 MΩ` bleed + `3.3V` Zener clamp** (still required! Raw piezo spikes exceed `3.6V` max input and will fry the `ADS1115`).
-  - **Setup B (Hybrid — Fastest Step Polling):**
-    - `ADS1115 A0` $\leftarrow$ Supercapacitor `100k/100k` divider midpoint (16-bit precision for `½CV²`).
-    - `ESP32 D32` $\leftarrow$ Keeps 1 Trigger Piezo (via `10 kΩ + 1 MΩ + 3.3V Zener`) so step polling avoids I2C mux switching delay.
-- **Firmware Action Pending Confirmation:** Once team picks **Setup A** or **Setup B**, add a MicroPython `ADS1115` driver (`machine.I2C(0, scl=Pin(22), sda=Pin(21))`) into `esp32_micropython/main.py` while keeping `DATA,<step>,<adc_raw>,<v_cap>` / `CAP,<adc_raw>,<v_cap>` compatible with `ecostep_app`.
+- **Only remaining calibration check once plugged in:** Confirm whether the white tape on `A0` hides a 2nd resistor to `GND` (`DIVIDER_CAP_RATIO = 2.00`) or is a single series resistor (`DIVIDER_CAP_RATIO = 1.00`, current default in `main.py`—compare `INFO,ADS1115,...,A0=...mV` in Diagnostics against a multimeter).
