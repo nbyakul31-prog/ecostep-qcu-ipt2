@@ -19,10 +19,10 @@ from . import analytics, config
 
 DEFAULT_COMPONENTS = [
     (
-        "PZT-5A 35mm Piezoelectric Matrix (16 pcs)",
+        "PZT-5A Piezoelectric Matrix (18 pcs)",
         "Drive",
-        "35mm brass-backed ceramic transducers, 4x4 parallel-series array",
-        16,
+        "18x brass-backed ceramic transducers, parallel harvest array + center step trigger",
+        18,
         "Local electronics supply / QCU Lab Bench",
         "Passed",
     ),
@@ -43,11 +43,11 @@ DEFAULT_COMPONENTS = [
         "Passed",
     ),
     (
-        "Schottky Bridge + 5.1V Zener + Storage Bank",
+        "1N5399 Bridge + KAMCAP 1.0F + ADS1115",
         "Storage",
-        "4x 1N5819 Schottky, 1N4733A Zener clamp, 6600uF / 5.5V supercap",
+        "4x 1N5399 silicon diodes, KAMCAP 5.5V 1.0F supercapacitor, ADS1115 16-bit I2C ADC",
         1,
-        "Salvaged power supply & conditioning board",
+        "Bridge rectifier, storage cap & sensor board",
         "Passed",
     ),
     (
@@ -237,6 +237,22 @@ class EcoStepDatabase:
                                 ) VALUES (%s, %s, %s, %s, %s, %s);
                                 """,
                                 DEFAULT_COMPONENTS,
+                            )
+                        else:
+                            cur.execute(
+                                """
+                                UPDATE components
+                                SET component_name = %s,
+                                    specification = %s,
+                                    quantity = 18,
+                                    sia_synced = FALSE
+                                WHERE component_name = %s AND quantity = 16;
+                                """,
+                                (
+                                    DEFAULT_COMPONENTS[0][0],
+                                    DEFAULT_COMPONENTS[0][2],
+                                    "PZT-5A 35mm Piezoelectric Matrix (16 pcs)",
+                                ),
                             )
                     conn.commit()
                 finally:

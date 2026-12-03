@@ -64,52 +64,35 @@ class SerialTelemetryWorker:
         except queue.Full:
             pass
 
-    def _run_loop(self):
-        if not HAS_SERIAL:
-            self.last_error = "pyserial is not installed."
-            self._push({"kind": "error", "message": self.last_error})
-            return
-
+    def _open_port(self):
+        conn = serial.Serial(
+            port=self.port,
+            baudrate=self.baudrate,
+            bytesize=serial.EIGHTBITS,
+            parity=serial.PARITY_NONE,
+            stopbits=serial.STOPBITS_ONE,
+            timeout=0.35,
+            write_timeout=1.0,
+        )
+        # Clean EN hardware reset via RTS (keeps DTR=False so GPIO0 won't enter boot/glitch)
         try:
-            conn = serial.Serial(
-                port=self.port,
-                baudrate=self.baudrate,
-                bytesize=serial.EIGHTBITS,
-                parity=serial.PARITY_NONE,
-                stopbits=serial.STOPBITS_ONE,
-                timeout=0.35,
-            )
-            # CH340 brief reset settle window for MicroPython boot
-            time.sleep(1.5)
-            conn.reset_input_buffer()
-            with self._write_lock:
-                self._conn = conn
-            self.connected = True
-            self.last_error = None
-            self._push({"kind": "connection", "connected": True, "port": self.port})
-            self.send_command("?")
-        except Exception as exc:
-            self.connected = False
-            self.last_error = str(exc)
-            self._push({"kind": "error", "message": f"Could not open {self.port}: {exc}"})
-            self._push({"kind": "connection", "connected": False, "port": self.port})
-            return
+            conn.dtr = False
+            conn.rts = True
+            time.sleep(0.1)
+            conn.rts = False
+        except Exception:
+            pass
+        # CH340 brief reset settle window for MicroPython boot
+        time.sleep(1.5)
+        conn.reset_input_buffer()
+        with self._write_lock:
+            self._conn = conn
+        self.connected = True
+        self.last_error = None
+        self._push({"kind": "connection", "connected": True, "port": self.port})
+        self.send_command("?")
 
-        while not self._stop_event.is_set():
-            try:
-                raw = self._conn.readline()
-                if not raw:
-                    continue
-                line = raw.decode("utf-8", errors="ignore").strip()
-                if not line:
-                    continue
-                self._parse_line(line)
-            except Exception as exc:
-                if not self._stop_event.is_set():
-                    self.last_error = str(exc)
-                    self._push({"kind": "error", "message": str(exc)})
-                break
-
+    def _close_conn(self):
         with self._write_lock:
             if self._conn is not None:
                 try:
@@ -117,6 +100,57 @@ class SerialTelemetryWorker:
                 except Exception:
                     pass
                 self._conn = None
+
+    def _run_loop(self):
+        if not HAS_SERIAL:
+            self.last_error = "pyserial is not installed."
+            self._push({"kind": "error", "message": self.last_error})
+            return
+
+        try:
+            self._open_port()
+        except Exception as exc:
+            self.connected = False
+            self.last_error = str(exc)
+            self._push({"kind": "error", "message": f"Could not open {self.port}: {exc}"})
+            self._push({"kind": "connection", "connected": False, "port": self.port})
+            return
+
+        reconnect_attempts = 0
+        max_reconnects = 5
+
+        while not self._stop_event.is_set():
+            try:
+                raw = self._conn.readline()
+                reconnect_attempts = 0
+                if not raw:
+                    continue
+                line = raw.decode("utf-8", errors="ignore").strip()
+                if not line:
+                    continue
+                self._parse_line(line)
+            except Exception as exc:
+                if self._stop_event.is_set():
+                    break
+                self.last_error = str(exc)
+                self.connected = False
+                self._close_conn()
+                self._push({"kind": "error", "message": f"{exc} (reconnecting {self.port}...)"})
+                reconnected = False
+                while reconnect_attempts < max_reconnects and not self._stop_event.is_set():
+                    reconnect_attempts += 1
+                    if self._stop_event.wait(1.5):
+                        break
+                    try:
+                        self._open_port()
+                        reconnected = True
+                        break
+                    except Exception:
+                        continue
+                if not reconnected:
+                    break
+
+        self._close_conn()
         self.connected = False
         self._push({"kind": "connection", "connected": False, "port": self.port})
 

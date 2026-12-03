@@ -274,6 +274,7 @@ class EcoStepApp(ctk.CTk):
         )
         self.active_run_id = None
         self._sia_sync_debounce_id = None
+        self._live_refresh_after_id = None
 
         self.wave_x = deque(maxlen=40)
         self.wave_v = deque(maxlen=40)
@@ -455,7 +456,7 @@ class EcoStepApp(ctk.CTk):
         self.topbar_canvas.bind("<Configure>", self._on_topbar_resize)
 
         self.page_title_str = "Live Telemetry Monitor"
-        self.page_sub_str = "Recycled Kinetic Mat • Real-Time USB-C Stream & 4x4 PZT Pulse Gauge"
+        self.page_sub_str = "Recycled Kinetic Mat • Real-Time USB-C Stream & 18-Disc PZT Pulse Gauge"
 
         # Docked right controls (color-matched seamlessly with right edge of aurora banner)
         top_card_bg = pick(PALETTE["card"], "Dark")
@@ -683,7 +684,7 @@ class EcoStepApp(ctk.CTk):
     def show_tab(self, name):
         self.active_tab = name
         titles = {
-            "live": ("Live Telemetry Monitor", "Recycled Kinetic Mat • Real-Time USB-C Stream & 4x4 PZT Pulse Gauge"),
+            "live": ("Live Telemetry Monitor", "Recycled Kinetic Mat • Real-Time USB-C Stream & 18-Disc PZT Pulse Gauge"),
             "time": ("Time Horizons & Device Equivalences", "1H / 10H Shift / 24H / 48H / 7D Analytics • Battery SoC % & Connected Loads"),
             "runs": ("100-Step Benchmark Runs", "measurement_runs CRUD • mWh to Joules Analytics & Soft-Delete Ledger"),
             "signs": ("5V Emergency Sign Verification", "sign_tests CRUD • Full (1.5 kΩ) vs Dim (10 kΩ) Power & Runtime Verification"),
@@ -770,12 +771,11 @@ class EcoStepApp(ctk.CTk):
         self.kpi_volts.set_values(val_text=f"{self.demo_volts:.4f} V", sub_text=sub_txt)
         self._update_supercap_energy_card(self.demo_volts)
         self.meter.update_reading(self.demo_volts, adc_raw=adc_raw, pulse=True)
-        self.wave_x.append(self.step_counter)
-        self.wave_v.append(self.demo_volts)
+        self._append_wave_point(self.step_counter, self.demo_volts)
         self._redraw_waveform()
         if self.db.connected and self.active_run_id:
             self.db.insert_telemetry_log(self.active_run_id, self.step_counter, adc_raw, self.demo_volts)
-            self.refresh_all()
+            self._schedule_live_refresh()
             self.trigger_sia_sync()
             self.diag_drawer.log_event("raw", "BENCH", f"DATA,{self.step_counter},{adc_raw},{self.demo_volts:.2f} (logged to PG & queued for SIA)", count_rx=True)
         else:
@@ -856,6 +856,14 @@ class EcoStepApp(ctk.CTk):
             self.port_menu.configure(values=list_serial_ports())
             self.worker.connect(self.port_var.get())
 
+    def _append_wave_point(self, step_num, volts):
+        """Append a live chart point, resetting the trace if step_num restarted."""
+        if self.wave_x and step_num <= self.wave_x[-1]:
+            self.wave_x.clear()
+            self.wave_v.clear()
+        self.wave_x.append(step_num)
+        self.wave_v.append(volts)
+
     def _reset_esp(self):
         self.worker.send_command("R")
         self.step_counter = 0
@@ -870,6 +878,9 @@ class EcoStepApp(ctk.CTk):
 
     def _poll_serial_queue(self):
         updated = False
+        need_wave_redraw = False
+        last_data = None
+        last_cap = None
         while True:
             try:
                 evt = self.serial_q.get_nowait()
@@ -908,23 +919,15 @@ class EcoStepApp(ctk.CTk):
             elif kind == "cap":
                 raw = evt["adc_raw"]
                 volts = evt["adc_voltage"]
-                sub_txt = f"⚠ Near 6.6V cap limit! ({raw}/1023)" if volts >= 5.5 else f"{volts * 1000.0:.2f} mV • Raw {raw} / 1023"
-                self.kpi_volts.set_values(val_text=f"{volts:.4f} V", sub_text=sub_txt)
-                self._update_supercap_energy_card(volts)
-                self.meter.update_reading(volts, adc_raw=raw, pulse=False)
+                last_cap = (raw, volts)
                 self.diag_drawer.log_event("rx_cap", "RX", evt.get("raw_line", f"CAP,{raw},{volts:.4f}"), count_rx=True)
             elif kind == "data":
                 self.step_counter = evt["step_number"]
                 raw = evt["adc_raw"]
                 volts = evt["adc_voltage"]
-                sub_txt = f"⚠ Near 6.6V cap limit! ({raw}/1023)" if volts >= 5.5 else f"{volts * 1000.0:.2f} mV • Raw {raw} / 1023"
-                self.kpi_steps.set_values(val_text=str(self.step_counter))
-                self.kpi_volts.set_values(val_text=f"{volts:.4f} V", sub_text=sub_txt)
-                self._update_supercap_energy_card(volts)
-                self.meter.update_reading(volts, adc_raw=raw, pulse=True)
-                self.wave_x.append(self.step_counter)
-                self.wave_v.append(volts)
-                self._redraw_waveform()
+                last_data = (self.step_counter, raw, volts)
+                self._append_wave_point(self.step_counter, volts)
+                need_wave_redraw = True
                 self.diag_drawer.log_event("rx_data", "RX", evt.get("raw_line", f"DATA,{self.step_counter},{raw},{volts:.4f}"), count_rx=True)
 
                 if self.db.connected and self.active_run_id:
@@ -933,8 +936,25 @@ class EcoStepApp(ctk.CTk):
                 else:
                     insert_zebra_row(self.live_tree, 0, ("RAM", "-", self.step_counter, raw, f"{volts:.4f}", 115200, "LIVE"))
 
+        if last_data is not None:
+            step_num, raw, volts = last_data
+            sub_txt = f"⚠ Near 6.6V cap limit! ({raw}/1023)" if volts >= 5.5 else f"{volts * 1000.0:.2f} mV • Raw {raw} / 1023"
+            self.kpi_steps.set_values(val_text=str(step_num))
+            self.kpi_volts.set_values(val_text=f"{volts:.4f} V", sub_text=sub_txt)
+            self._update_supercap_energy_card(volts)
+            self.meter.update_reading(volts, adc_raw=raw, pulse=True)
+        elif last_cap is not None:
+            raw, volts = last_cap
+            sub_txt = f"⚠ Near 6.6V cap limit! ({raw}/1023)" if volts >= 5.5 else f"{volts * 1000.0:.2f} mV • Raw {raw} / 1023"
+            self.kpi_volts.set_values(val_text=f"{volts:.4f} V", sub_text=sub_txt)
+            self._update_supercap_energy_card(volts)
+            self.meter.update_reading(volts, adc_raw=raw, pulse=False)
+
+        if need_wave_redraw:
+            self._redraw_waveform()
+
         if updated:
-            self.refresh_all()
+            self._schedule_live_refresh()
             self.trigger_sia_sync()
 
         while True:
@@ -958,10 +978,22 @@ class EcoStepApp(ctk.CTk):
 
         self.after(80, self._poll_serial_queue)
 
+    def _schedule_live_refresh(self):
+        """Coalesce rapid step bursts so DB queries & Treeview redraws stay silky smooth."""
+        if self._live_refresh_after_id is not None:
+            return
+        self._live_refresh_after_id = self.after(180, self._flush_live_refresh)
+
+    def _flush_live_refresh(self):
+        self._live_refresh_after_id = None
+        self.refresh_all()
+
     def _tick_meter_pulse(self):
-        self.meter.tick_pulse()
-        self.diag_drawer.tick_age()
-        self.after(180, self._tick_meter_pulse)
+        if self.meter.pulse_alpha > 0:
+            self.meter.tick_pulse()
+        if self.diag_drawer.is_open:
+            self.diag_drawer.tick_age()
+        self.after(220, self._tick_meter_pulse)
 
     def _redraw_waveform(self):
         mode = ctk.get_appearance_mode()
@@ -1001,8 +1033,6 @@ class EcoStepApp(ctk.CTk):
             return
         active = getattr(self, "active_tab", "live")
         if force_all or active == "live":
-            mode = ctk.get_appearance_mode()
-            configure_tree_zebra(self.live_tree, mode)
             summary = self.db.get_dashboard_summary()
             cadence = self.db.get_cadence_spm(minutes=5)
             self.kpi_steps.set_values(sub_text=f"Cadence: {cadence:.1f} steps/min")
@@ -1042,6 +1072,8 @@ class EcoStepApp(ctk.CTk):
 
 def main():
     app = EcoStepApp()
+    app.deiconify()
+    app.lift()
     app.mainloop()
 
 

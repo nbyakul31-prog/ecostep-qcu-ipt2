@@ -117,7 +117,7 @@ class NeonKpiCard(tk.Canvas):
 
 
 class VoltageMeterCanvas(tk.Canvas):
-    """Dual-instrument 0-6V Pillow anti-aliased gauge + interactive 4x4 PZT Recycled Eco-Mat ripple pad."""
+    """Dual-instrument 0-6V Pillow anti-aliased gauge + interactive 18-disc PZT Recycled Eco-Mat ripple pad."""
 
     def __init__(self, master, mode="Dark", on_tile_click=None, **kwargs):
         super().__init__(
@@ -150,8 +150,12 @@ class VoltageMeterCanvas(tk.Canvas):
         self.redraw()
 
     def update_reading(self, volts, adc_raw=0, pulse=False):
-        self.volts = max(0.0, min(6.0, float(volts)))
-        self.adc_raw = max(0, min(1023, int(adc_raw)))
+        new_volts = max(0.0, min(6.0, float(volts)))
+        new_raw = max(0, min(1023, int(adc_raw)))
+        if not pulse and abs(new_volts - self.volts) < 0.0001 and new_raw == self.adc_raw:
+            return
+        self.volts = new_volts
+        self.adc_raw = new_raw
         if pulse:
             self.pulse_alpha = 5
         self.redraw()
@@ -199,36 +203,36 @@ class VoltageMeterCanvas(tk.Canvas):
         self.create_line(cx, cy + 4, nx, ny, fill=needle_col, width=3)
         self.create_oval(cx - 5, cy - 1, cx + 5, cy + 9, fill=needle_col, outline=txt_col, width=1.5)
 
-        self.create_text(cx, cy - 33, text=f"{self.volts:.2f} V", font=("Consolas", 19, "bold"), fill=txt_col)
+        self.create_text(cx, cy - 33, text=f"{self.volts:.3f} V", font=("Consolas", 18, "bold"), fill=txt_col)
         self.create_text(cx, cy - 13, text=f"Raw ADC: {self.adc_raw}/1023", font=("Consolas", 8), fill=mut_col)
 
-        # Interactive 4x4 PZT Recycled Eco-Mat Tile Pad
+        # Interactive 18-Disc (6x3) PZT Recycled Eco-Mat Tile Pad
         is_hit = self.pulse_alpha > 0
         box_outline = PALETTE["amber"] if is_hit else pad_border
         self.create_rectangle(14, 134, 294, 238, fill=pad_bg, outline=box_outline, width=2 if is_hit else 1.2)
 
-        # 4x4 PZT Glowing Disc Matrix
+        # 18-Disc (6x3) PZT Glowing Disc Matrix
         ring_col = PALETTE["gold"] if is_hit else ("#84A98E" if self.mode == "Dark" else "#B89B5E")
         core_col = "#FFFBEB" if is_hit else PALETTE["green_bright"]
-        for r_i in range(4):
-            for c_i in range(4):
-                dx = 28 + c_i * 22
-                dy = 146 + r_i * 21
-                self.create_oval(dx, dy, dx + 15, dy + 15, fill="", outline=ring_col, width=1.6)
-                self.create_oval(dx + 3, dy + 3, dx + 12, dy + 12, fill=core_col, outline="")
+        for r_i in range(3):
+            for c_i in range(6):
+                dx = 22 + c_i * 19
+                dy = 152 + r_i * 23
+                self.create_oval(dx, dy, dx + 13, dy + 13, fill="", outline=ring_col, width=1.5)
+                self.create_oval(dx + 3, dy + 3, dx + 10, dy + 10, fill=core_col, outline="")
 
         if is_hit:
             spread = (6 - self.pulse_alpha) * 7
             self.create_oval(
-                69 - spread, 186 - spread, 69 + spread, 186 + spread,
+                76 - spread, 184 - spread, 76 + spread, 184 + spread,
                 outline=PALETTE["amber"], width=2
             )
 
-        status_txt = "PULSE CAPTURED!" if is_hit else "4x4 ECO-MAT READY"
+        status_txt = "PULSE CAPTURED!" if is_hit else "18-DISC ECO-MAT"
         status_col = PALETTE["amber"] if is_hit else PALETTE["emerald_glow"]
-        self.create_text(210, 166, text=status_txt, font=("Segoe UI", 10, "bold"), fill=status_col)
-        self.create_text(210, 186, text="16x PZT-5A Matrix", font=("Segoe UI", 9), fill=mut_col)
-        self.create_text(210, 206, text="[Click mat to test step]", font=("Segoe UI", 8, "italic"), fill=mut_col)
+        self.create_text(216, 166, text=status_txt, font=("Segoe UI", 10, "bold"), fill=status_col)
+        self.create_text(216, 186, text="18x PZT Piezo Matrix", font=("Segoe UI", 9), fill=mut_col)
+        self.create_text(216, 206, text="[Click mat to test step]", font=("Segoe UI", 8, "italic"), fill=mut_col)
 
 
 class BatteryRingCanvas(tk.Canvas):
@@ -459,6 +463,7 @@ class SerialDiagnosticsDrawer(ctk.CTkFrame):
         self.rx_count = 0
         self.tx_count = 0
         self.last_rx_ts = None
+        self._last_age_text = "Last: --"
         self.board_mode = "BENCH"
 
         self.grid_columnconfigure(0, weight=1)
@@ -605,8 +610,8 @@ class SerialDiagnosticsDrawer(ctk.CTkFrame):
         self.console.insert("end", f"[{prefix}] ", tag)
         self.console.insert("end", f"{text}\n", tag)
         line_count = int(self.console.index("end-1c").split(".")[0])
-        if line_count > 240:
-            self.console.delete("1.0", f"{line_count - 200}.0")
+        if line_count > 160:
+            self.console.delete("1.0", f"{line_count - 120}.0")
         self.console.see("end")
         self.console.configure(state="disabled")
 
@@ -614,11 +619,15 @@ class SerialDiagnosticsDrawer(ctk.CTkFrame):
         import time as _t
 
         if self.last_rx_ts is None:
-            self.age_pill.configure(text="Last: --", text_color=PALETTE["muted"])
-            return
-        age = _t.monotonic() - self.last_rx_ts
-        col = PALETTE["green_bright"] if age < 3.5 else (PALETTE["amber"] if age < 10.0 else PALETTE["muted"])
-        self.age_pill.configure(text=f"Last: {age:.1f}s ago", text_color=col)
+            txt = "Last: --"
+            col = PALETTE["muted"]
+        else:
+            age = _t.monotonic() - self.last_rx_ts
+            col = PALETTE["green_bright"] if age < 3.5 else (PALETTE["amber"] if age < 10.0 else PALETTE["muted"])
+            txt = f"Last: {age:.1f}s ago"
+        if txt != self._last_age_text:
+            self._last_age_text = txt
+            self.age_pill.configure(text=txt, text_color=col)
 
     def clear_log(self):
         self.rx_count = 0

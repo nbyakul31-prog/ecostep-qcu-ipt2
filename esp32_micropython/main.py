@@ -27,7 +27,9 @@ from machine import ADC, I2C, PWM, Pin
 # CONFIGURATION
 # ---------------------------------------------------------------------------
 HARDWARE_SENSORS = True   # True: reads ADS1115 A0 & D13 button | False: Bench Sim
-DEBOUNCE_MS = 200
+DEBOUNCE_MS = 250
+PRESS_CONFIRM_TICKS = 7    # ~35 ms solid LOW (filters >2 full 60Hz EMI/static cycles)
+RELEASE_CONFIRM_TICKS = 10 # ~50 ms solid HIGH before re-arming
 
 STEP_BUTTON_PIN = 13      # D13 (GPIO 13) -> Button -> GND
 I2C_SCL_PIN = 15          # D15 (GPIO 15) -> ADS1115 SCL
@@ -56,9 +58,17 @@ PWM_DUTY_FULL = 65535  # 100% Full Mode
 btn_boot = Pin(0, Pin.IN, Pin.PULL_UP)  # Built-in BOOT button (active LOW)
 
 if STEP_BUTTON_PIN in (34, 35, 36, 39):
-    btn_step = Pin(STEP_BUTTON_PIN, Pin.IN)  # Input-only GPIOs have no internal pull-up
+    adc_step = ADC(Pin(STEP_BUTTON_PIN))
 else:
-    btn_step = Pin(STEP_BUTTON_PIN, Pin.IN, Pin.PULL_UP)
+    adc_step = ADC(Pin(STEP_BUTTON_PIN))
+adc_step.atten(ADC.ATTN_11DB)
+
+# Outputs steady 3.3V on D12 so bridging D12 <-> D13 with a 10k resistor pulls idle D13 above ~350 ADC
+pullup_src_d12 = Pin(12, Pin.OUT, value=1)
+
+step_press_thr = 185
+step_release_thr = 285
+last_step_adc = 0
 
 pwm_sign = PWM(Pin(19), freq=PWM_FREQ, duty_u16=PWM_DUTY_DIM)
 
@@ -219,11 +229,53 @@ def handle_command(cmd):
         mode_str = "TILE" if HARDWARE_SENSORS else "BENCH"
         print("READY,{},{},{},{:.4f}".format(mode_str, step_number, last_adc_raw, last_cap_volts))
         addr_lbl = hex(ads_addr) if ads_addr is not None else "NONE"
-        print("INFO,ADS1115,{},A0={}mV,BTN=D{}".format(addr_lbl, last_pin_mv, STEP_BUTTON_PIN))
+        print("INFO,ADS1115,{},A0={}mV,D13_ADC={},THR={}/{}".format(
+            addr_lbl, last_pin_mv, last_step_adc, step_press_thr, step_release_thr
+        ))
+
+
+def _read_step_adc(samples=4):
+    total = 0
+    for _ in range(samples):
+        total += adc_step.read()
+    return total // samples
+
+
+def _step_adc_state(adc_val):
+    if adc_val <= step_press_thr:
+        return 0
+    if adc_val >= step_release_thr:
+        return 1
+    return None
+
+
+def _poll_oneshot_button(pin_val, armed, low_s, high_s):
+    """Edge-triggered one-shot filter rejecting EMI spikes and release chatter."""
+    fired = False
+    if armed:
+        if pin_val == 0:
+            low_s += 1
+            if low_s >= PRESS_CONFIRM_TICKS:
+                fired = True
+                armed = False
+                low_s = 0
+                high_s = 0
+        else:
+            low_s = 0
+    else:
+        if pin_val == 1:
+            high_s += 1
+            if high_s >= RELEASE_CONFIRM_TICKS:
+                armed = True
+                high_s = 0
+        else:
+            high_s = 0
+    return fired, armed, low_s, high_s
 
 
 def main():
     global pending_step, pending_sim, last_cap_ms
+    global step_press_thr, step_release_thr, last_step_adc
 
     poll = select.poll()
     poll.register(sys.stdin, select.POLLIN)
@@ -231,17 +283,35 @@ def main():
 
     detected = scan_ads1115()
     if detected is not None:
-        print("INFO,ADS1115_FOUND,{},SCL=D{},SDA=D{},BTN=D{}".format(hex(detected), I2C_SCL_PIN, I2C_SDA_PIN, STEP_BUTTON_PIN))
+        print("INFO,ADS1115_FOUND,{},SCL=D{},SDA=D{},BTN=D{}_ADC".format(hex(detected), I2C_SCL_PIN, I2C_SDA_PIN, STEP_BUTTON_PIN))
     else:
         print("WARN,ADS1115_NOT_FOUND,SCL=D{},SDA=D{},FALLBACK=D34".format(I2C_SCL_PIN, I2C_SDA_PIN))
 
-    # Wait briefly so USB-UART DTR/RTS reset bounce settles before sampling buttons
+    # Wait briefly so USB-UART DTR/RTS reset bounce settles & auto-calibrate D13 idle ADC baseline
     time.sleep_ms(150)
-    prev_boot = btn_boot.value()
-    prev_btn = btn_step.value()
+    cal_sum = 0
+    for _ in range(16):
+        cal_sum += _read_step_adc(2)
+        time.sleep_ms(4)
+    idle_avg = cal_sum // 16
+    last_step_adc = idle_avg
+    if idle_avg >= 260:
+        step_press_thr = min(400, max(120, int(idle_avg * 0.48)))
+        step_release_thr = max(270, int(idle_avg * 0.72))
+    else:
+        step_press_thr = 185
+        step_release_thr = 285
+
+    boot_armed = btn_boot.value() == 1
+    boot_low_s = 0
+    boot_high_s = 0
+    btn_armed = _step_adc_state(idle_avg) == 1
+    btn_low_s = 0
+    btn_high_s = 0
 
     mode_str = "TILE" if HARDWARE_SENSORS else "BENCH"
     print("READY,{},0,0,0.0000".format(mode_str))
+    print("INFO,D13_ADC_INIT,{},THR={}/{},ARMED={}".format(idle_avg, step_press_thr, step_release_thr, int(btn_armed)))
     last_cap_ms = time.ticks_ms()
 
     while True:
@@ -266,22 +336,25 @@ def main():
                 elif len(cmd_buf) > 16:
                     cmd_buf = ""
 
-        # Built-in BOOT button always works for quick bench testing
-        cur_boot = btn_boot.value()
-        if prev_boot == 1 and cur_boot == 0:
+        # Built-in BOOT button (filtered against USB-UART transient ghosts)
+        fired_boot, boot_armed, boot_low_s, boot_high_s = _poll_oneshot_button(
+            btn_boot.value(), boot_armed, boot_low_s, boot_high_s
+        )
+        if fired_boot:
             pending_step = True
             pending_sim = not HARDWARE_SENSORS
-        prev_boot = cur_boot
 
-        # Physical Step Button on D13 -> GND (Tile Mode)
+        # One-Shot Mechanical Switch on D13 -> GND via calibrated ADC threshold (with D12=3.3V + 10k)
         if HARDWARE_SENSORS and not pending_step:
-            cur_btn = btn_step.value()
-            if prev_btn == 1 and cur_btn == 0:
+            last_step_adc = _read_step_adc(4)
+            fired_btn, btn_armed, btn_low_s, btn_high_s = _poll_oneshot_button(
+                _step_adc_state(last_step_adc), btn_armed, btn_low_s, btn_high_s
+            )
+            if fired_btn:
                 pending_step = True
                 pending_sim = False
-            prev_btn = cur_btn
         else:
-            prev_btn = btn_step.value()
+            btn_low_s = 0
 
         if pending_step:
             is_sim = pending_sim

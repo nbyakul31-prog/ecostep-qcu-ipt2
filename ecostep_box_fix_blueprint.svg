@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" width="1200" height="790">
+  <defs>
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#16304A" stroke-width="0.8"/>
+    </pattern>
+    <pattern id="majorGrid" width="150" height="150" patternUnits="userSpaceOnUse">
+      <rect width="150" height="150" fill="url(#grid)"/>
+      <path d="M 150 0 L 0 0 0 150" fill="none" stroke="#1F476E" stroke-width="1.3"/>
+    </pattern>
+    <marker id="arrowCyan" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#38BDF8"/>
+    </marker>
+    <marker id="arrowAmber" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#FBBF24"/>
+    </marker>
+    <marker id="arrowGreen" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#34D399"/>
+    </marker>
+  </defs>
+
+  <!-- Blueprint Background -->
+  <rect width="1200" height="790" fill="#0B192C"/>
+  <rect width="1200" height="790" fill="url(#majorGrid)"/>
+  <rect x="14" y="14" width="1172" height="762" fill="none" stroke="#38BDF8" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="36" y="48" fill="#E0F2FE" font-family="Consolas, monospace" font-size="22" font-weight="bold">
+    ECOSTEP QCU — UNGLUED CONTROL BOX WIRING &amp; REMAINING FIXES
+  </text>
+  <text x="36" y="72" fill="#7DD3FC" font-family="Segoe UI, sans-serif" font-size="14">
+    Updated current state: Glue removed • Old A0 resistor removed • Pink wire soldered ✓ • 10K (D12-D13) &amp; 100K (A0) still pending
+  </text>
+  <rect x="916" y="26" width="250" height="48" rx="6" fill="#0F2942" stroke="#38BDF8" stroke-width="1.2"/>
+  <text x="1041" y="45" text-anchor="middle" fill="#34D399" font-family="Consolas, monospace" font-size="11.5" font-weight="bold">PLUG USB-C BEFORE CHARGING!</text>
+  <text x="1041" y="63" text-anchor="middle" fill="#FCA5A5" font-family="Consolas, monospace" font-size="11">MAX ~3.0V (2x AA) • NO 9V!</text>
+
+  <!-- Outer Plastic Organizer Box -->
+  <rect x="44" y="96" width="1112" height="494" rx="22" fill="#0E2238" fill-opacity="0.88" stroke="#7DD3FC" stroke-width="3"/>
+  <!-- Plastic Compartment Dividers -->
+  <line x1="350" y1="96" x2="350" y2="590" stroke="#7DD3FC" stroke-width="2.5" stroke-dasharray="10,4"/>
+  <line x1="815" y1="96" x2="815" y2="590" stroke="#7DD3FC" stroke-width="2.5" stroke-dasharray="10,4"/>
+
+  <!-- Compartment Titles -->
+  <text x="197" y="124" text-anchor="middle" fill="#38BDF8" font-family="Consolas, monospace" font-size="13.5" font-weight="bold">1. LEFT: KAMCAP + PIEZO CABLE</text>
+  <text x="582" y="124" text-anchor="middle" fill="#38BDF8" font-family="Consolas, monospace" font-size="13.5" font-weight="bold">2. CENTER: ESP32 + EXPOSED ADS1115 (UNGLUED)</text>
+  <text x="985" y="124" text-anchor="middle" fill="#38BDF8" font-family="Consolas, monospace" font-size="13.5" font-weight="bold">3. RIGHT: FAIRY LIGHTS + SWITCH</text>
+
+  <!-- ==================== 1. LEFT COMPARTMENT: SUPERCAPACITOR ==================== -->
+  <!-- Black 4-wire cable entering left wall -->
+  <rect x="16" y="492" width="66" height="16" rx="4" fill="#1E293B" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="24" y="482" fill="#CBD5E1" font-family="Consolas, monospace" font-size="11">From Tile</text>
+  <!-- 4 colored wires -->
+  <path d="M 82 496 L 135 496 L 135 340" fill="none" stroke="#EF4444" stroke-width="2.4"/>
+  <path d="M 82 500 L 152 500 L 152 340" fill="none" stroke="#F8FAFC" stroke-width="2.4"/>
+  <path d="M 82 504 L 380 504" fill="none" stroke="#3B82F6" stroke-width="2.2" stroke-dasharray="5,3"/>
+  <path d="M 82 508 L 380 508" fill="none" stroke="#22C55E" stroke-width="2.2" stroke-dasharray="5,3"/>
+  <text x="175" y="528" fill="#93C5FD" font-family="Consolas, monospace" font-size="10.5">BLUE + GREEN → Switch (D13 / GND)</text>
+  <text x="90" y="476" fill="#FCA5A5" font-family="Consolas, monospace" font-size="10.5">RED+WHT (18 Piezos)</text>
+
+  <!-- White-taped Supercap -->
+  <rect x="115" y="205" width="160" height="135" rx="12" fill="#1E3A5F" stroke="#E2E8F0" stroke-width="2"/>
+  <rect x="122" y="222" width="146" height="100" rx="6" fill="#E2E8F0" fill-opacity="0.14" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="195" y="260" text-anchor="middle" fill="#F8FAFC" font-family="Consolas, monospace" font-size="15" font-weight="bold">KAMCAP 1.0F</text>
+  <text x="195" y="280" text-anchor="middle" fill="#BAE6FD" font-family="Consolas, monospace" font-size="12">5.5V Supercapacitor</text>
+  <text x="195" y="298" text-anchor="middle" fill="#94A3B8" font-family="Consolas, monospace" font-size="11">(Masking tape wrap)</text>
+
+  <!-- Two Exposed Silver Solder Lugs on Top -->
+  <circle cx="148" cy="186" r="14" fill="#94A3B8" stroke="#FFFFFF" stroke-width="2"/>
+  <text x="148" y="191" text-anchor="middle" fill="#0F172A" font-family="Consolas, monospace" font-size="16" font-weight="bold">-</text>
+  <text x="114" y="166" text-anchor="middle" fill="#CBD5E1" font-family="Consolas, monospace" font-size="11">Left (-)</text>
+
+  <circle cx="242" cy="186" r="14" fill="#F87171" stroke="#FFFFFF" stroke-width="2"/>
+  <text x="242" y="191" text-anchor="middle" fill="#0F172A" font-family="Consolas, monospace" font-size="16" font-weight="bold">+</text>
+  <text x="282" y="166" text-anchor="middle" fill="#FCA5A5" font-family="Consolas, monospace" font-size="11">Right (+)</text>
+
+  <!-- Pink wire (Fairy Lights Positive - SOLDERED!) -->
+  <path d="M 256 186 L 320 186 L 320 456 L 835 456" fill="none" stroke="#F472B6" stroke-width="3.2"/>
+  <rect x="835" y="446" width="12" height="20" rx="3" fill="#34D399" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="330" y="446" fill="#F9A8D4" font-family="Consolas, monospace" font-size="10.5" font-weight="bold">PINK = Supercap (+) to Lights (SOLDERED ✓)</text>
+
+  <!-- Two YELLOW wires coming from KAMCAP bottom to ADS1115 -->
+  <!-- Yellow #1: Supercap (-) -> ADS1115 GND -->
+  <path d="M 178 340 L 178 356 L 344 356 L 344 222 L 412 222" fill="none" stroke="#FACC15" stroke-width="3"/>
+  <!-- Yellow #2: Supercap (+) -> NEW 100K -> ADS1115 A0 -->
+  <path d="M 230 340 L 230 376 L 358 376 L 358 326 L 366 326" fill="none" stroke="#FACC15" stroke-width="3"/>
+
+  <!-- Legend box for 2 Yellow Wires -->
+  <rect x="64" y="408" width="265" height="58" rx="8" fill="#422006" stroke="#FACC15" stroke-width="1.6"/>
+  <text x="76" y="427" fill="#FEF08A" font-family="Consolas, monospace" font-size="11" font-weight="bold">2 YELLOW WIRES (BOTH ON ADS1115):</text>
+  <text x="76" y="444" fill="#FEF9C3" font-family="Segoe UI, sans-serif" font-size="11">• Top Yellow → ADS1115 GND (Negative)</text>
+  <text x="76" y="459" fill="#FDE68A" font-family="Segoe UI, sans-serif" font-size="11">• Bottom Yellow → [100K] → ADS1115 A0 (+)</text>
+
+  <!-- ==================== 2. CENTER COMPARTMENT: EXPOSED ADS1115 + ESP32 ==================== -->
+  <!-- Exposed Blue ADS1115 Board (flipped/lifted beside ESP32 left rail) -->
+  <rect x="412" y="176" width="114" height="202" rx="8" fill="#1D4ED8" stroke="#93C5FD" stroke-width="2"/>
+  <text x="469" y="196" text-anchor="middle" fill="#FFFFFF" font-family="Consolas, monospace" font-size="12" font-weight="bold">ADS1115</text>
+  <text x="469" y="210" text-anchor="middle" fill="#BFDBFE" font-family="Consolas, monospace" font-size="9.5">(0x48 • Exposed)</text>
+
+  <!-- ADS1115 Pads -->
+  <g font-family="Consolas, monospace" font-size="10">
+    <circle cx="420" cy="222" r="4.5" fill="#FACC15" stroke="#FFFFFF" stroke-width="1.2"/>
+    <text x="430" y="226" fill="#FEF08A" font-weight="bold">GND</text>
+    <text x="518" y="226" text-anchor="end" fill="#BFDBFE">VDD→3V3</text>
+
+    <text x="518" y="246" text-anchor="end" fill="#BFDBFE">SCL→D15</text>
+    <text x="518" y="266" text-anchor="end" fill="#BFDBFE">SDA→D2</text>
+    <text x="518" y="286" text-anchor="end" fill="#93C5FD">ADDR (open)</text>
+
+    <circle cx="420" cy="326" r="5" fill="#F87171" stroke="#FFFFFF" stroke-width="1.4"/>
+    <text x="430" y="330" fill="#FFFFFF" font-weight="bold">A0</text>
+    <text x="518" y="330" text-anchor="end" fill="#FCA5A5">Max 3.3V</text>
+
+    <circle cx="420" cy="364" r="3.5" fill="#94A3B8"/>
+    <text x="430" y="368" fill="#CBD5E1">A3 (snip stray)</text>
+  </g>
+
+  <!-- NEW 100K Resistor IN SERIES on Bottom Yellow Wire -> A0 -->
+  <rect x="366" y="315" width="40" height="22" rx="4" fill="#B45309" stroke="#FBBF24" stroke-width="2"/>
+  <text x="386" y="330" text-anchor="middle" fill="#FFFFFF" font-family="Consolas, monospace" font-size="10" font-weight="bold">100K</text>
+  <line x1="406" y1="326" x2="415" y2="326" stroke="#FACC15" stroke-width="3"/>
+  <line x1="386" y1="337" x2="386" y2="390" stroke="#FBBF24" stroke-width="1.6" stroke-dasharray="4,3"/>
+  <rect x="358" y="390" width="182" height="68" rx="6" fill="#451A03" fill-opacity="0.96" stroke="#FBBF24" stroke-width="1.6" stroke-dasharray="5,3"/>
+  <text x="368" y="408" fill="#FDE68A" font-family="Consolas, monospace" font-size="10.5" font-weight="bold">TODO #1: PUT 100K HERE</text>
+  <text x="368" y="426" fill="#FEF3C7" font-family="Segoe UI, sans-serif" font-size="10.5">Old A0 resistor removed!</text>
+  <text x="368" y="444" fill="#FDBA74" font-family="Segoe UI, sans-serif" font-size="10.5">Put 100kΩ IN SERIES on A0.</text>
+
+  <!-- I2C wires between ADS1115 and ESP32 -->
+  <line x1="526" y1="204" x2="555" y2="204" stroke="#EF4444" stroke-width="2"/>
+  <line x1="526" y1="222" x2="555" y2="222" stroke="#94A3B8" stroke-width="2"/>
+  <line x1="526" y1="242" x2="555" y2="242" stroke="#38BDF8" stroke-width="2"/>
+  <line x1="526" y1="262" x2="555" y2="262" stroke="#38BDF8" stroke-width="2"/>
+
+  <!-- USB-C Port at top -->
+  <rect x="614" y="146" width="52" height="26" rx="4" fill="#475569" stroke="#E2E8F0" stroke-width="2"/>
+  <text x="640" y="140" text-anchor="middle" fill="#E2E8F0" font-family="Consolas, monospace" font-size="11">USB-C (UNGLUED)</text>
+
+  <!-- ESP32 PCB -->
+  <rect x="555" y="170" width="170" height="318" rx="8" fill="#111827" stroke="#38BDF8" stroke-width="2"/>
+  <!-- Red PWR LED -->
+  <circle cx="640" cy="288" r="5" fill="#EF4444"/>
+  <text x="628" y="292" text-anchor="end" fill="#FCA5A5" font-family="Consolas, monospace" font-size="9.5">PWR</text>
+  <!-- Metal RF Shield -->
+  <rect x="582" y="330" width="116" height="134" rx="4" fill="#334155" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="640" y="395" text-anchor="middle" fill="#E2E8F0" font-family="Consolas, monospace" font-size="14" font-weight="bold">ESP32</text>
+  <text x="640" y="414" text-anchor="middle" fill="#7DD3FC" font-family="Consolas, monospace" font-size="10">(Glue removed!)</text>
+
+  <!-- Left Pins connected to ADS1115 -->
+  <g font-family="Consolas, monospace" font-size="10">
+    <text x="564" y="207" fill="#FCA5A5">3V3</text>
+    <text x="564" y="225" fill="#CBD5E1">GND</text>
+    <text x="564" y="245" fill="#7DD3FC">D15</text>
+    <text x="564" y="265" fill="#7DD3FC">D2</text>
+    <text x="564" y="285" fill="#64748B">D4</text>
+    <text x="564" y="305" fill="#64748B">D16</text>
+    <text x="564" y="325" fill="#64748B">D17</text>
+  </g>
+
+  <!-- Right Pins (VIN, GND, D13, D12...) -->
+  <g font-family="Consolas, monospace" font-size="10.5">
+    <circle cx="716" cy="192" r="3.5" fill="#CBD5E1"/><text x="706" y="196" text-anchor="end" fill="#94A3B8">VIN</text>
+    <circle cx="716" cy="212" r="3.5" fill="#CBD5E1"/><text x="706" y="216" text-anchor="end" fill="#94A3B8">GND</text>
+    <circle cx="716" cy="232" r="5" fill="#FBBF24" stroke="#FFFFFF" stroke-width="1.2"/><text x="706" y="236" text-anchor="end" fill="#FDE68A" font-weight="bold">D13</text>
+    <circle cx="716" cy="252" r="5" fill="#FBBF24" stroke="#FFFFFF" stroke-width="1.2"/><text x="706" y="256" text-anchor="end" fill="#FDE68A" font-weight="bold">D12</text>
+    <circle cx="716" cy="272" r="3.5" fill="#CBD5E1"/><text x="706" y="276" text-anchor="end" fill="#64748B">D14</text>
+  </g>
+
+  <!-- D13 <-> D12 10K Pull-up (PENDING / NOT INSTALLED YET!) -->
+  <path d="M 721 232 L 758 232 L 758 252 L 721 252" fill="none" stroke="#FBBF24" stroke-width="2.4" stroke-dasharray="4,3"/>
+  <rect x="742" y="233" width="32" height="18" rx="3" fill="#78350F" stroke="#FBBF24" stroke-width="1.6"/>
+  <text x="758" y="246" text-anchor="middle" fill="#FEF3C7" font-family="Consolas, monospace" font-size="9.5" font-weight="bold">10K</text>
+
+  <!-- Cleanup note below ESP32 -->
+  <rect x="404" y="498" width="360" height="72" rx="8" fill="#0F2942" stroke="#38BDF8" stroke-width="1.4"/>
+  <text x="418" y="518" fill="#7DD3FC" font-family="Consolas, monospace" font-size="11" font-weight="bold">BEFORE PUTTING ESP32 BACK IN BOX:</text>
+  <text x="418" y="537" fill="#E2E8F0" font-family="Segoe UI, sans-serif" font-size="11.5">1. Snip the loose bare wire curl hanging below ADS1115 A3.</text>
+  <text x="418" y="555" fill="#E2E8F0" font-family="Segoe UI, sans-serif" font-size="11.5">2. Wrap electrical tape around the new 100K A0 joint so it won't touch D16/D17.</text>
+
+  <!-- ==================== 3. RIGHT COMPARTMENT: D13 TODO + FAIRY LIGHTS ==================== -->
+  <!-- TODO #2 Callout for 10K D12-D13 -->
+  <line x1="774" y1="242" x2="835" y2="210" stroke="#FBBF24" stroke-width="1.8" stroke-dasharray="4,3"/>
+  <rect x="835" y="148" width="302" height="114" rx="8" fill="#451A03" stroke="#FBBF24" stroke-width="1.8" stroke-dasharray="6,3"/>
+  <text x="850" y="170" fill="#FDE68A" font-family="Consolas, monospace" font-size="12" font-weight="bold">TODO #2: SOLDER 10K (NOT PUT YET!)</text>
+  <text x="850" y="191" fill="#FEF3C7" font-family="Segoe UI, sans-serif" font-size="12">D13 &amp; D12 are right next to VIN/GND on top.</text>
+  <text x="850" y="211" fill="#FBBF24" font-family="Segoe UI, sans-serif" font-size="12">• Solder one 10kΩ across D13 ↔ D12.</text>
+  <text x="850" y="231" fill="#FDE68A" font-family="Segoe UI, sans-serif" font-size="11.5">• Needed for reliable piezo step counting</text>
+  <text x="850" y="248" fill="#FDBA74" font-family="Segoe UI, sans-serif" font-size="11">(Do NOT mix up 10K here vs 100K on A0!)</text>
+
+  <!-- Fairy Lights Section (PINK SOLDERED!) -->
+  <rect x="835" y="286" width="302" height="284" rx="12" fill="#1E293B" fill-opacity="0.78" stroke="#34D399" stroke-width="2"/>
+  <text x="986" y="310" text-anchor="middle" fill="#6EE7B7" font-family="Consolas, monospace" font-size="12.5" font-weight="bold">FAIRY LIGHTS CIRCUIT (SOLDERED ✓)</text>
+  <text x="986" y="332" text-anchor="middle" fill="#FED7AA" font-family="Segoe UI, sans-serif" font-size="11.5">Keep switch OFF while charging/stepping so</text>
+  <text x="986" y="349" text-anchor="middle" fill="#FED7AA" font-family="Segoe UI, sans-serif" font-size="11.5">the lights don't drain your supercapacitor!</text>
+
+  <text x="850" y="410" fill="#F9A8D4" font-family="Consolas, monospace" font-size="10.5">Pink cut fixed ✓</text>
+
+  <!-- Switch symbol -->
+  <line x1="847" y1="456" x2="882" y2="456" stroke="#F472B6" stroke-width="2.5"/>
+  <circle cx="882" cy="456" r="4" fill="#F8FAFC"/>
+  <line x1="882" y1="456" x2="918" y2="436" stroke="#FBBF24" stroke-width="3"/>
+  <circle cx="921" cy="456" r="4" fill="#F8FAFC"/>
+  <text x="900" y="482" text-anchor="middle" fill="#FDE68A" font-family="Consolas, monospace" font-size="10.5">ON/OFF Switch</text>
+
+  <!-- Low Resistor -->
+  <line x1="921" y1="456" x2="950" y2="456" stroke="#F472B6" stroke-width="2.5"/>
+  <rect x="950" y="444" width="66" height="24" rx="5" fill="#1E3A8A" stroke="#93C5FD" stroke-width="1.6"/>
+  <text x="983" y="460" text-anchor="middle" fill="#FFFFFF" font-family="Consolas, monospace" font-size="11" font-weight="bold">LOW Ω</text>
+  <text x="983" y="482" text-anchor="middle" fill="#93C5FD" font-family="Consolas, monospace" font-size="9.5">(Lights only)</text>
+
+  <!-- Output to Fairy Lights -->
+  <line x1="1016" y1="456" x2="1172" y2="456" stroke="#F472B6" stroke-width="2.5" marker-end="url(#arrowAmber)"/>
+  <text x="1086" y="444" fill="#FDE68A" font-family="Consolas, monospace" font-size="10.5">To Lights (+)</text>
+  <line x1="1172" y1="528" x2="855" y2="528" stroke="#F8FAFC" stroke-width="2.5"/>
+  <text x="995" y="548" text-anchor="middle" fill="#CBD5E1" font-family="Consolas, monospace" font-size="10.5">WHITE wire: Lights (-) → Common GND</text>
+
+  <!-- ==================== BOTTOM ACTION CHECKLIST ==================== -->
+  <rect x="44" y="610" width="1112" height="148" rx="12" fill="#0F2942" stroke="#38BDF8" stroke-width="1.8"/>
+  <text x="68" y="636" fill="#38BDF8" font-family="Consolas, monospace" font-size="14.5" font-weight="bold">
+    EXACT REMAINING CHECKLIST FROM HERE:
+  </text>
+  <text x="68" y="662" fill="#6EE7B7" font-family="Segoe UI, sans-serif" font-size="13.5">
+    ✓ DONE: ESP32 glue removed, old A0 resistor removed, and cut PINK Fairy Lights wire soldered back together.
+  </text>
+  <text x="68" y="688" fill="#FDE68A" font-family="Segoe UI, sans-serif" font-size="13.5">
+    1. PUT 100kΩ IN SERIES on Bottom Yellow Wire (Supercap + → [100K] → ADS1115 A0) &amp; snip the stray wire curl below A3.
+  </text>
+  <text x="68" y="714" fill="#FDE68A" font-family="Segoe UI, sans-serif" font-size="13.5">
+    2. SOLDER 10kΩ ACROSS D13 ↔ D12 (top-right ESP32 pins) so piezo tile step counting triggers every press cleanly.
+  </text>
+  <text x="68" y="740" fill="#BAE6FD" font-family="Segoe UI, sans-serif" font-size="13.5">
+    3. TEST BEFORE TAPING/CLOSING: Plug USB-C into laptop FIRST, turn Fairy Lights switch OFF, then test step count + supercap charging!
+  </text>
+</svg>
