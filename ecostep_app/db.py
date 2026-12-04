@@ -19,46 +19,79 @@ from . import analytics, config
 
 DEFAULT_COMPONENTS = [
     (
-        "PZT-5A Piezoelectric Matrix (18 pcs)",
+        "PZT-5A Piezoelectric Discs (18 pcs)",
         "Drive",
-        "18x brass-backed ceramic transducers, parallel harvest array + center step trigger",
+        "18x brass-backed ceramic transducers wired in parallel harvest array",
         18,
-        "Local electronics supply / QCU Lab Bench",
+        "Under-tile piezo array (Red/White leads to 1N5399 bridge)",
         "Passed",
     ),
     (
-        "Recycled Tread & Marine Plywood Platform",
+        "Plywood Kinetic Tile & Control Box",
         "Structure",
-        "300mm x 300mm x 18mm load-bearing platform with M8 stop bolts (300+ kg)",
+        "Wooden top/bottom plywood boards, wood striker posts + 3-slot plastic box",
         1,
-        "Upcycled Eco-Mat tread + salvaged lumber",
+        "DIY kinetic tile frame & electronics enclosure",
         "Passed",
     ),
     (
         "ESP32-WROOM-32 DevKit (ESP32-D0WD-V3)",
         "Electronics",
-        "USB-C CH340, 115200 baud UART, MicroPython v1.29.0",
+        "USB-C CH340, 115200 baud UART, MicroPython (D15 SCL, D2 SDA, D13 ADC, D12 3.3V)",
         1,
-        "Main telemetry microcontroller (COM10)",
+        "Main USB-C telemetry controller (COM10)",
         "Passed",
     ),
     (
-        "1N5399 Bridge + KAMCAP 1.0F + ADS1115",
-        "Storage",
-        "4x 1N5399 silicon diodes, KAMCAP 5.5V 1.0F supercapacitor, ADS1115 16-bit I2C ADC",
-        1,
-        "Bridge rectifier, storage cap & sensor board",
-        "Passed",
-    ),
-    (
-        "5V Emergency Evacuation LED Sign Circuit",
+        "ADS1115 16-Bit I2C ADC Module",
         "Electronics",
-        "Full Mode (1.5 kOhm) & Dim Mode (10 kOhm) salvaged micro-LEDs",
+        "0x48 I2C ADC (+-4.096V PGA), A0 reads Supercap (+) via yellow sense leads",
         1,
-        "Recycled holiday LEDs + 1.5k / 10k branch resistors",
-        "Pending",
+        "Mounted under ESP32 (VDD->3V3, GND, SCL->D15, SDA->D2)",
+        "Passed",
+    ),
+    (
+        "KAMCAP 5.5V 1.0F Supercapacitor",
+        "Storage",
+        "1.0 Farad 5.5V double-layer capacitor bank (sole physical energy storage)",
+        1,
+        "Left control box compartment (Yellow sense leads to ADS1115)",
+        "Passed",
+    ),
+    (
+        "1N5399 Full-Wave Bridge Rectifier",
+        "Electronics",
+        "4x 1N5399 (1.5A / 1000V) silicon rectifier diodes converting AC pulses to DC",
+        4,
+        "Left box compartment charging KAMCAP 1.0F supercap",
+        "Passed",
+    ),
+    (
+        "Mechanical Step Trigger Switch + 10k Pull-Up",
+        "Electronics",
+        "Tactile/keyboard push switch on D13/GND + 10 kOhm resistor across D12-D13",
+        1,
+        "Tile step counter (Blue/Green wires, one-shot ADC filter)",
+        "Passed",
+    ),
+    (
+        "Fairy Lights Load + ON/OFF Switch",
+        "Electronics",
+        "Micro-LED fairy light string, toggle switch & low-Ohm limiting resistor",
+        1,
+        "Right box compartment (Pink + wire to Cap +, White - to GND)",
+        "Passed",
     ),
 ]
+
+_LEGACY_COMPONENT_MAP = {
+    "PZT-5A 35mm Piezoelectric Matrix (16 pcs)": DEFAULT_COMPONENTS[0],
+    "PZT-5A 35mm Piezoelectric Matrix (18 pcs)": DEFAULT_COMPONENTS[0],
+    "Recycled Tread & Marine Plywood Platform": DEFAULT_COMPONENTS[1],
+    "ESP32-WROOM-32 DevKit (ESP32-D0WD-V3)": DEFAULT_COMPONENTS[2],
+    "Schottky Bridge + 5.1V Zener + Storage Bank": DEFAULT_COMPONENTS[4],
+    "5V Emergency Evacuation LED Sign Circuit": DEFAULT_COMPONENTS[7],
+}
 
 
 class EcoStepDatabase:
@@ -239,21 +272,49 @@ class EcoStepDatabase:
                                 DEFAULT_COMPONENTS,
                             )
                         else:
-                            cur.execute(
-                                """
-                                UPDATE components
-                                SET component_name = %s,
-                                    specification = %s,
-                                    quantity = 18,
-                                    sia_synced = FALSE
-                                WHERE component_name = %s AND quantity = 16;
-                                """,
-                                (
-                                    DEFAULT_COMPONENTS[0][0],
-                                    DEFAULT_COMPONENTS[0][2],
-                                    "PZT-5A 35mm Piezoelectric Matrix (16 pcs)",
-                                ),
-                            )
+                            migrated = False
+                            for old_name, new_row in _LEGACY_COMPONENT_MAP.items():
+                                cur.execute(
+                                    """
+                                    UPDATE components
+                                    SET component_name = %s,
+                                        category = %s,
+                                        specification = %s,
+                                        quantity = %s,
+                                        source_notes = %s,
+                                        inspection_status = %s,
+                                        sia_synced = FALSE,
+                                        last_updated = NOW()
+                                    WHERE component_name = %s
+                                      AND (
+                                          component_name IS DISTINCT FROM %s
+                                          OR category IS DISTINCT FROM %s
+                                          OR specification IS DISTINCT FROM %s
+                                          OR quantity IS DISTINCT FROM %s
+                                          OR source_notes IS DISTINCT FROM %s
+                                          OR inspection_status IS DISTINCT FROM %s
+                                      );
+                                    """,
+                                    (*new_row, old_name, *new_row),
+                                )
+                                if cur.rowcount > 0:
+                                    migrated = True
+                            if migrated:
+                                for comp in DEFAULT_COMPONENTS:
+                                    cur.execute(
+                                        "SELECT 1 FROM components WHERE component_name = %s;",
+                                        (comp[0],),
+                                    )
+                                    if not cur.fetchone():
+                                        cur.execute(
+                                            """
+                                            INSERT INTO components (
+                                                component_name, category, specification,
+                                                quantity, source_notes, inspection_status
+                                            ) VALUES (%s, %s, %s, %s, %s, %s);
+                                            """,
+                                            comp,
+                                        )
                     conn.commit()
                 finally:
                     conn.close()
